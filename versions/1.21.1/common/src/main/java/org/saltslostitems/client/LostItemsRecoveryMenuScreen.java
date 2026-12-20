@@ -285,23 +285,8 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
         if (this.fetchButton != null) {
             this.fetchButton.visible = this.menu.rules().isFetchEnabled();
             this.fetchButton.active = this.menu.rules().isFetchEnabled() && this.menu.canFetch();
-            this.fetchButton.setMessage(this.fetchButtonMessage());
+            this.fetchButton.setMessage(Component.literal(this.menu.isFetchActive() ? "Fetching" : "Fetch"));
         }
-    }
-
-    /**
-     * @return current Fetch button label, including disabled reasons that fit the button.
-     */
-    private Component fetchButtonMessage() {
-        if (this.menu.isFetchActive()) {
-            return Component.literal("Fetching");
-        }
-
-        if (!this.hasFetchableLoot()) {
-            return Component.literal("No Fetch");
-        }
-
-        return Component.literal("Fetch");
     }
 
     /**
