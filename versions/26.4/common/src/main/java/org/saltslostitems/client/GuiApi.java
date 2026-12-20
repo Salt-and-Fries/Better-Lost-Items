@@ -2,13 +2,16 @@ package org.saltslostitems.client;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import org.saltslostitems.LostItemsRecoveryMenu;
+
+import java.util.Optional;
 
 /** Rendering callbacks and widget APIs for 26.4. */
 final class GuiApi {
@@ -40,7 +43,7 @@ final class GuiApi {
         protected abstract void drawButton(GuiGraphicsExtractor graphics, int mouseX, int mouseY);
     }
 
-    abstract static class ConfigBase extends Screen {
+    abstract static class ConfigBase extends AdminConfigScreen {
         ConfigBase(Component title) {
             super(title);
         }
@@ -59,6 +62,18 @@ final class GuiApi {
     abstract static class RecoveryBase extends AbstractContainerScreen<LostItemsRecoveryMenu> {
         RecoveryBase(LostItemsRecoveryMenu menu, Inventory inventory, Component title) {
             super(menu, inventory, title, LostItemsRecoveryMenu.IMAGE_WIDTH, LostItemsRecoveryMenu.IMAGE_HEIGHT);
+        }
+
+        // The input slot group spans the payment and supply rows. Its bounding box
+        // includes the Redeem button, so hit-test our controls before the slot groups.
+        @Override
+        public Optional<GuiEventListener> getChildAt(double x, double y) {
+            for (GuiEventListener child : children()) {
+                if ((child instanceof ButtonBase || child instanceof Button) && child.isMouseOver(x, y)) {
+                    return Optional.of(child);
+                }
+            }
+            return super.getChildAt(x, y);
         }
 
         @Override

@@ -66,7 +66,7 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
     private Button saveButton;
     private Button defaultsButton;
 
-    private String statusMessage = "Changes apply immediately after saving.";
+    private String statusMessage = "Changes apply to this installation only.";
     private boolean hasValidationError;
     private boolean draggingScrollbar;
     private int scrollOffset;
@@ -78,7 +78,7 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
      *
      * @param parent previous mod-list screen
      */
-    public SaltsLostItemsConfigScreen(Screen parent) {
+    SaltsLostItemsConfigScreen(Screen parent) {
         super(Component.literal("Salt's Lost Items Config"));
         this.parent = parent;
         this.draft = LostItemsConfig.copy();
@@ -192,7 +192,7 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
         graphics.centeredText(this.font, this.title, this.width / 2, 16, TITLE_COLOR);
         for (Label label : this.labels) {
             int y = this.scrolledY(label.baseY());
-            if (!this.isTextRowVisible(y)) {
+            if (!this.isRowVisible(label.section() ? y : y - 5)) {
                 continue;
             }
 
@@ -344,7 +344,7 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
     private void updateScrolledWidgets() {
         for (WidgetRow row : this.widgetRows) {
             int y = this.scrolledY(row.baseY());
-            boolean visible = y + FIELD_HEIGHT > LIST_TOP && y < this.listBottom();
+            boolean visible = this.isRowVisible(y);
             row.widget().setY(y);
             GuiApi.visible(row.widget(), visible);
             row.widget().active = visible && row.active().getAsBoolean();
@@ -452,7 +452,7 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
             return;
         }
 
-        if (!LostItemsConfig.apply(this.readConfigFromFields())) {
+        if (!saveSettings(this.readConfigFromFields())) {
             this.hasValidationError = true;
             this.statusMessage = "Save failed. Check the config and log.";
             return;
@@ -556,8 +556,7 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
                     && mouseX < this.listLeft + LIST_WIDTH
                     && mouseY >= y
                     && mouseY < y + ROW_HEIGHT
-                    && y + ROW_HEIGHT > LIST_TOP
-                    && y < this.listBottom()) {
+                    && this.isRowVisible(y)) {
                 graphics.setTooltipForNextFrame(this.font, Component.literal(label.tooltip()), mouseX, mouseY);
                 return;
             }
@@ -678,10 +677,10 @@ public final class SaltsLostItemsConfigScreen extends GuiApi.ConfigBase {
     }
 
     /**
-     * @return whether a label row should be drawn inside the viewport
+     * Keep fields, labels and their hit areas out of the header and status bar.
      */
-    private boolean isTextRowVisible(int y) {
-        return y + this.font.lineHeight > LIST_TOP && y < this.listBottom();
+    private boolean isRowVisible(int y) {
+        return y >= LIST_TOP && y + FIELD_HEIGHT <= this.listBottom();
     }
 
     /**

@@ -21,7 +21,7 @@ public final class NeoForgeClient {
         bus.addListener((RegisterMenuScreensEvent event) ->
                 event.register(SaltsLostItems.recoveryMenu(), LostItemsRecoveryMenuScreen::new));
         container.registerExtensionPoint(IConfigScreenFactory.class,
-                (mod, parent) -> new SaltsLostItemsConfigScreen(parent));
+                (mod, parent) -> AdminConfigScreen.create(parent));
         NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> LostItemsClientState.tick(Minecraft.getInstance()));
         LostItemsNetworking.registerClient(ClientPacketDistributor::sendToServer);
         bus.addListener((RegisterClientPayloadHandlersEvent event) -> {

@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.animal.equine.TraderLlama;
 import net.minecraft.server.permissions.Permissions;
@@ -36,7 +37,11 @@ public final class WorldAccess {
     }
 
     static PermissionProviderCheck<CommandSourceStack> canManageCache() {
-        return Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
+        return Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN));
+    }
+
+    public static boolean isAdmin(Player player) {
+        return player.permissions().hasPermission(Permissions.COMMANDS_ADMIN);
     }
 
     static WanderingTrader trader(Entity entity) {

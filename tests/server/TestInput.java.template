@@ -17,6 +17,10 @@ import java.util.UUID;
 
 /** Real inventories and menus without a connected client. */
 final class TestInput {
+    static net.minecraft.commands.CommandSourceStack commandSource(MinecraftServer server, int level) {
+        return server.createCommandSourceStack().withPermission(PERMISSION_FOR_LEVEL);
+    }
+
     static ServerPlayer player(MinecraftServer server, String name) {
         var profile = new GameProfile(UUID.randomUUID(), name);
         var player = new ServerPlayer(server, server.overworld(), profileCLIENT_INFO);

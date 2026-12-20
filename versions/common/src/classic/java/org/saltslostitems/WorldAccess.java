@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.npc.WanderingTrader;
@@ -20,6 +21,8 @@ public final class WorldAccess {
     private static final TicketType<ChunkPos> FETCH = TicketType.create(SaltsLostItems.MOD_ID + ":fetch",
             java.util.Comparator.comparingLong(GameVersion::pack), LostItemsFetchManager.TICKET_TTL);
 
+    private static final int ADMIN_LEVEL = 3;
+
     private WorldAccess() {}
 
     static int dataVersion() {
@@ -32,7 +35,11 @@ public final class WorldAccess {
     }
 
     static Predicate<CommandSourceStack> canManageCache() {
-        return source -> source.hasPermission(2);
+        return source -> source.hasPermission(ADMIN_LEVEL);
+    }
+
+    public static boolean isAdmin(Player player) {
+        return player.hasPermissions(ADMIN_LEVEL);
     }
 
     static WanderingTrader trader(Entity entity) {

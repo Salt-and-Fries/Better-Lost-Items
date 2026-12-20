@@ -20,7 +20,7 @@ public final class ForgeClient {
         context.getModEventBus().addListener((FMLClientSetupEvent event) -> event.enqueueWork(() ->
                 MenuScreens.register(SaltsLostItems.recoveryMenu(), LostItemsRecoveryMenuScreen::new)));
         context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
-                () -> new ConfigScreenHandler.ConfigScreenFactory((client, parent) -> new SaltsLostItemsConfigScreen(parent)));
+                () -> new ConfigScreenHandler.ConfigScreenFactory((client, parent) -> AdminConfigScreen.create(parent)));
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ClientTickEvent event) -> {
             if (event.phase == TickEvent.Phase.END) {
                 LostItemsClientState.tick(Minecraft.getInstance());

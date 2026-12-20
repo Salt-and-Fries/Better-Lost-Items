@@ -57,6 +57,19 @@ The clean production build includes `verifyModJars`. Archive checks cover loader
 | 26.4 | Passed | NeoForge passed | Both 26.4.x JARs loaded |
 | 26.4.1 | Packaged JAR passed | NeoForge packaged JAR passed | Same two 26.4.x JARs |
 
+### In-game checks on 26.2 through 26.4.1
+
+All eight combinations of Fabric and NeoForge with 26.2, 26.3, 26.4 and 26.4.1 passed. Each graphical client connected to a dedicated server on loopback. Both sides loaded the packaged JAR. Each loader used the same 26.4.x binary for both 26.4 releases.
+
+The test used a temporary helper mod to seed a trader, drive screen input and change permissions on a test player. It captured the rendered screens at 1000 × 640 with GUI scale 2. The following steps reproduce the checks on a disposable world.
+
+1. Join without operator permissions. Try all three cache subcommands, then use the Fabric config command or the NeoForge config entry. Check that the inventory, caches and settings are unchanged.
+2. Open a trader with two market offers. Select one and quick-move its output. Verify the correct debit, the exact goods received and the removal of only the purchased offer.
+3. Switch to Recovery, return to Market and open Recovery again. Start with three lost stacks and ten emeralds. Pay the ten emeralds and click the center of Redeem. Verify that the three stacks move to Retrieved Loot. Quick-move three diamonds into the inventory and verify that exactly two stacks remain.
+4. Repeat the permission checks at level 2. At level 3 use the add, list and clear commands on the test account. Apply a local payment cost of 11 and verify the dedicated server still charges 10. Enter 12 without saving, revoke admin access and check that the editor closes, the saved value stays 11 and the player cannot reopen the editor.
+
+On 26.4.x, the inventory input group covered the Redeem button and consumed clicks. The recovery screen now checks its buttons first. The 26.x config editor also keeps partially visible rows out of its header and footer. The server suite separately checks the command root for all five permission levels.
+
 ## Running the checks
 
 The [Gradle test script](tests/server.gradle) runs actual development servers with disposable worlds, real game inventories, codecs and mixins. The simulated players discard outgoing packets. The script guards the launch directory, sets loopback and an ephemeral port, and stops the server after the checks. Use an empty Prism server directory for each target. The script refuses to reuse a directory containing anything beyond the launcher's EULA file.
@@ -82,4 +95,4 @@ The Gradle tasks use 26.4 as the compilation target. To check patch compatibilit
 
 - Minecraft saves player inventories and chunks separately from mod data. The journal flushes at tick end and orderly shutdown. Receipts are retained for 48,000 game ticks and checked on restored item entities. A hard crash between saves can still leave mismatched state. Restore a consistent backup.
 - Older trader saves did not mark custom offers explicitly. Repair uses the previous one-use offer signature on legacy tagged traders. Review unusual offers in heavily customized worlds. Test unversioned component data and modded items on a world copy before upgrading.
-- A live multiplayer session should still check visual updates, packet ordering, abrupt disconnects and death with occupied inputs. The server suite does not simulate a graphical client, physical power loss or every third-party mob pickup path. Measure large markets with the intended modpack and disk.
+- The graphical checks used one automated player per server. Multiple live clients, high latency, abrupt disconnects, death with occupied inputs, physical power loss and third-party mob pickup paths still warrant separate testing. Measure large markets with the intended modpack and disk.

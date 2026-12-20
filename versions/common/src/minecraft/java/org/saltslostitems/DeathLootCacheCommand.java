@@ -17,7 +17,7 @@ import java.util.List;
 /**
  * Administrative command entry point for inspecting and editing a player's death-loot cache.
  *
- * <p>The command is intentionally gated behind gamemaster permissions because it can delete a
+ * <p>The command is intentionally gated behind administrator permissions because it can delete a
  * player's saved recovery state or move their entire inventory into the lost-loot pool. It is
  * primarily a testing/debugging helper for server owners and mod developers.</p>
  */

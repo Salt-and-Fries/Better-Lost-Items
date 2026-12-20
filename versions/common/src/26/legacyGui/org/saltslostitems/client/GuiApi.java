@@ -2,7 +2,6 @@ package org.saltslostitems.client;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
@@ -40,7 +39,7 @@ final class GuiApi {
         protected abstract void drawButton(GuiGraphicsExtractor graphics, int mouseX, int mouseY);
     }
 
-    abstract static class ConfigBase extends Screen {
+    abstract static class ConfigBase extends AdminConfigScreen {
         ConfigBase(Component title) {
             super(title);
         }

@@ -5,6 +5,8 @@
 - Added Fabric and NeoForge for Minecraft 26.2, 26.3, 26.4 and 26.4.1. The two 26.4 releases share one 26.4.x JAR per loader.
 - Updated the build to Prism 0.7.1 and Gradle 9.9.4. The mod remains at version 1.4.
 - Recovery files use the running Minecraft patch’s data version, so the shared JAR can upgrade saved items from 26.4 to 26.4.1.
+- Restricted cache commands and the configuration editor to administrators (level 3 or 4). Losing access closes the editor. Trading and recovering personal items remain available to all players.
+- Fixed the 26.4.x inventory overlay swallowing Redeem clicks and kept trader tabs aligned when the screen changes size. Scrolling the 26.x editor keeps controls out of the status bar.
 - Made recovery claims and public sales check the live stack and available space before delivery. Fixed duplicate change, interrupted payments and lost remainders.
 - Separated public offers from normal trader saves and bound tab changes to the active customer.
 - Added versioned snapshots, migration backups, a capture journal and recovery for interrupted paid journeys. Keep the whole world and player data together when restoring.

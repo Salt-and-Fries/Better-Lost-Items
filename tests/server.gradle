@@ -27,6 +27,8 @@ allprojects { proj ->
                     ? containers.text.replace('new BundleContents.Mutable(BundleContents.EMPTY)', 'new BundleContents.Mutable()')
                     : containers.text
             new File(generated, 'TestInput.java').text = new File(fixtures, 'TestInput.java.template').text
+                    .replace('PERMISSION_FOR_LEVEL', game in ['1.20.1', '1.21.1'] ? 'level'
+                            : 'net.minecraft.server.permissions.LevelBasedPermissionSet.forLevel(net.minecraft.server.permissions.PermissionLevel.byId(level))')
                     .replace('ENTITY_TYPES', game in ['26.2', '26.3', '26.4', '26.4.1'] ? 'EntityTypes' : 'EntityType')
                     .replace('VILLAGER_CLASS', game in ['1.20.1', '1.21.1'] ? 'npc.Villager' : 'npc.villager.Villager')
                     .replace('TRADER_CLASS', game in ['1.20.1', '1.21.1'] ? 'npc.WanderingTrader' : 'npc.wanderingtrader.WanderingTrader')

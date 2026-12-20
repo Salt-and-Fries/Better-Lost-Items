@@ -72,7 +72,7 @@ Salt's Lost Items creates a config file:
 config/salts_lost_items.json
 ```
 
-In Forge or NeoForge, open the mod list and select Salt's Lost Items to edit the config. In Fabric, run `/saltslostitems` in a world. Changes apply locally. For multiplayer, edit the dedicated server’s file and restart the server. Each recovery menu uses the server’s prices, supplies and enabled features. Your client’s settings stay local.
+Join a world with administrator permission (level 3 or 4) to edit settings. On Forge or NeoForge, open the mod list in game and select Salt's Lost Items. On Fabric, run `/saltslostitems`. The editor closes if you lose administrator permission. Changes apply locally. For multiplayer, edit the dedicated server’s file and restart the server. Each recovery menu uses the server’s prices, supplies and enabled features. Your client’s settings stay local.
 
 Configurable options include:
 
@@ -91,7 +91,7 @@ A successful screen edit applies immediately. Reopen a recovery menu after chang
 
 ## Commands
 
-Players with cheats/operator permissions can use:
+The following commands require administrator permission (level 3 or 4) or the server console. Regular players can still use the Market and Recovery tabs.
 
 ```text
 /deathlootcache <player> clear

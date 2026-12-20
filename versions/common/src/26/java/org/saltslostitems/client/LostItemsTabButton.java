@@ -27,7 +27,7 @@ public final class LostItemsTabButton extends GuiApi.ButtonBase {
     private final ItemStack icon;
     private final PressAction onPress;
     private final boolean leftTab;
-    private final int selectedY;
+    private int selectedY;
     private boolean selected;
     private Component tooltip;
 
@@ -54,6 +54,13 @@ public final class LostItemsTabButton extends GuiApi.ButtonBase {
     public void setSelected(boolean selected) {
         this.selected = selected;
         this.setY(selected ? this.selectedY : this.selectedY - UNSELECTED_Y_OFFSET);
+    }
+
+    /** Update the anchor when the merchant screen repositions existing widgets. */
+    public void reposition(int x, int y) {
+        this.selectedY = y;
+        this.setX(x);
+        this.setSelected(this.selected);
     }
 
     /**

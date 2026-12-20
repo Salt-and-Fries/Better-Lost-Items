@@ -54,8 +54,8 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
 
     @Inject(method = "repositionElements", at = @At("TAIL"))
     private void saltsLostItems$moveTabs(CallbackInfo ci) {
-        if (saltsLostItems$marketButton != null) saltsLostItems$marketButton.setPosition(leftPos + 10, topPos - 28);
-        if (saltsLostItems$recoveryButton != null) saltsLostItems$recoveryButton.setPosition(leftPos + 38, topPos - 28);
+        if (saltsLostItems$marketButton != null) saltsLostItems$marketButton.reposition(leftPos + 10, topPos - 28);
+        if (saltsLostItems$recoveryButton != null) saltsLostItems$recoveryButton.reposition(leftPos + 38, topPos - 28);
     }
 
     /**

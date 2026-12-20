@@ -15,11 +15,13 @@ public final class SaltsLostItemsFabricClient implements ClientModInitializer {
         RecoveryScreenRegistration.register();
         FabricClientNetworking.register();
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registries) -> dispatcher.register(
-                LiteralArgumentBuilder.<FabricClientCommandSource>literal("saltslostitems").executes(context -> {
-                    // Wait until the chat screen has finished closing.
-                    openConfig = true;
-                    return 1;
-                })));
+                LiteralArgumentBuilder.<FabricClientCommandSource>literal("saltslostitems")
+                        .requires(source -> AdminConfigScreen.canEdit())
+                        .executes(context -> {
+                            // Wait until the chat screen has finished closing.
+                            openConfig = true;
+                            return 1;
+                        })));
         ClientTickEvents.END_CLIENT_TICK.register(SaltsLostItemsFabricClient::onTick);
     }
 
@@ -27,7 +29,9 @@ public final class SaltsLostItemsFabricClient implements ClientModInitializer {
         LostItemsClientState.tick(client);
         if (openConfig) {
             openConfig = false;
-            ClientScreens.open(client, new SaltsLostItemsConfigScreen(ClientScreens.current(client)));
+            if (AdminConfigScreen.canEdit()) {
+                ClientScreens.open(client, AdminConfigScreen.create(ClientScreens.current(client)));
+            }
         }
     }
 }

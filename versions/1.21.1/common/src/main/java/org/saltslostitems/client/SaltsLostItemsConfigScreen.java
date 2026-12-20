@@ -22,7 +22,7 @@ import java.util.function.BooleanSupplier;
  * JSON config, and replaces the live {@link LostItemsConfig} data. Because gameplay reads config
  * through static getters, those changes take effect immediately in the current game session.</p>
  */
-public final class SaltsLostItemsConfigScreen extends Screen {
+public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private static final int LIST_WIDTH = 430;
     private static final int LIST_TOP = 42;
     private static final int BOTTOM_BAR_HEIGHT = 54;
@@ -66,7 +66,7 @@ public final class SaltsLostItemsConfigScreen extends Screen {
     private Button saveButton;
     private Button defaultsButton;
 
-    private String statusMessage = "Changes apply immediately after saving.";
+    private String statusMessage = "Changes apply to this installation only.";
     private boolean hasValidationError;
     private boolean draggingScrollbar;
     private int scrollOffset;
@@ -78,7 +78,7 @@ public final class SaltsLostItemsConfigScreen extends Screen {
      *
      * @param parent previous mod-list screen
      */
-    public SaltsLostItemsConfigScreen(Screen parent) {
+    SaltsLostItemsConfigScreen(Screen parent) {
         super(Component.literal("Salt's Lost Items Config"));
         this.parent = parent;
         this.draft = LostItemsConfig.copy();
@@ -446,7 +446,7 @@ public final class SaltsLostItemsConfigScreen extends Screen {
             return;
         }
 
-        if (!LostItemsConfig.apply(this.readConfigFromFields())) {
+        if (!saveSettings(this.readConfigFromFields())) {
             this.hasValidationError = true;
             this.statusMessage = "Save failed. Check the config and log.";
             return;

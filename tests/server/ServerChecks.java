@@ -36,6 +36,7 @@ public final class ServerChecks {
             entities(server, TestInput.player(server, "Drops"));
             FetchChecks.run(server, TestInput.player(server, "Journey1"), TestInput.player(server, "Journey2"));
             StorageChecks.run(server);
+            commandPermissions(server);
             settings();
             Files.createFile(Path.of("checks-passed"));
             SaltsLostItems.LOGGER.info("SLI SERVER CHECKS PASSED");
@@ -44,6 +45,16 @@ public final class ServerChecks {
         } finally {
             server.overworld().setChunkForced(0, 0, false);
             server.halt(false);
+        }
+    }
+
+    private static void commandPermissions(MinecraftServer server) {
+        var dispatcher = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
+        DeathLootCacheCommand.register(dispatcher);
+        var root = dispatcher.getRoot().getChild("deathlootcache");
+        for (int level = 0; level <= 4; level++) {
+            check(root.canUse(TestInput.commandSource(server, level)) == (level >= 3),
+                    "unexpected cache command access at permission level " + level);
         }
     }
 
