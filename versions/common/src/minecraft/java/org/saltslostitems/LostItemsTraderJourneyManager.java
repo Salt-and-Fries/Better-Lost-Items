@@ -231,13 +231,13 @@ public final class LostItemsTraderJourneyManager {
 
     private static boolean hasNearbyTrader(ServerPlayer player) {
         var area = player.getBoundingBox().inflate(RESPAWN_TRADER_RADIUS, 16, RESPAWN_TRADER_RADIUS);
-        return !player.level().getEntities(EntityType.WANDERING_TRADER, area,
+        return !player.level().getEntities(TradeTypes.TRADER, area,
                 entity -> entity.isAlive() && !isDeparting(entity)).isEmpty();
     }
 
     private static boolean spawnTraderNear(ServerPlayer player) {
         ServerLevel level = (ServerLevel) player.level();
-        BlockPos spawnPos = findSpawnPositionNear(level, player.blockPosition(), RETURN_SPAWN_RADIUS, EntityType.WANDERING_TRADER);
+        BlockPos spawnPos = findSpawnPositionNear(level, player.blockPosition(), RETURN_SPAWN_RADIUS, TradeTypes.TRADER);
         if (spawnPos == null) {
             return false;
         }
@@ -246,7 +246,7 @@ public final class LostItemsTraderJourneyManager {
             return false;
         }
         for (int index = 0; index < 2; index++) {
-            BlockPos pos = findSpawnPositionNear(level, trader.blockPosition(), LLAMA_SPAWN_RADIUS, EntityType.TRADER_LLAMA);
+            BlockPos pos = findSpawnPositionNear(level, trader.blockPosition(), LLAMA_SPAWN_RADIUS, TradeTypes.LLAMA);
             if (pos != null) {
                 WorldAccess.spawnLlama(level, pos, trader);
             }

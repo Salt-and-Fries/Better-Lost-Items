@@ -2,6 +2,8 @@ package org.saltslostitems;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -62,8 +64,10 @@ public final class StorageChecks {
         ItemStack diamonds = purchased.get(0).stack();
         check(diamonds.getCount() == 32 && diamonds.getHoverName().getString().equals("old"), "name/count changed");
         check(purchased.get(1).stack().is(Items.SHULKER_BOX), "box changed type");
-        JsonObject box = JsonParser.parseString(Files.readString(file)).getAsJsonObject()
-                .getAsJsonArray("purchased_items").get(1).getAsJsonObject().getAsJsonObject("item");
+        JsonObject saved = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        int gameVersion = NbtUtils.getDataVersion(NbtUtils.addCurrentDataVersion(new CompoundTag()), -1);
+        check(saved.get("data_version").getAsInt() == gameVersion, "save did not use the running game's data version");
+        JsonObject box = saved.getAsJsonArray("purchased_items").get(1).getAsJsonObject().getAsJsonObject("item");
         JsonObject contents = box.has("tag")
                 ? box.getAsJsonObject("tag").getAsJsonObject("BlockEntityTag").getAsJsonArray("Items").get(0).getAsJsonObject()
                 : box.getAsJsonObject("components").getAsJsonArray("minecraft:container").get(0)

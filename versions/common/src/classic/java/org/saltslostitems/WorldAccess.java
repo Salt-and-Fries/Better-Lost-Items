@@ -1,5 +1,6 @@
 package org.saltslostitems;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +21,10 @@ public final class WorldAccess {
             java.util.Comparator.comparingLong(GameVersion::pack), LostItemsFetchManager.TICKET_TTL);
 
     private WorldAccess() {}
+
+    static int dataVersion() {
+        return SharedConstants.getCurrentVersion().getDataVersion().getVersion();
+    }
 
     static boolean traderSpawningEnabled(ServerLevel level) {
         return level.getGameRules().getBoolean(GameRules.RULE_DO_TRADER_SPAWNING)

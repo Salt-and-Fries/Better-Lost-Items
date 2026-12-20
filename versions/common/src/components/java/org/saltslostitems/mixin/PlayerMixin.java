@@ -3,7 +3,6 @@ package org.saltslostitems.mixin;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.ItemStack;
 import org.saltslostitems.DeathDropTrackingContext;
 import org.saltslostitems.LostItemsTraderJourneyManager;
 import org.saltslostitems.TrackedItemEntity;
@@ -24,9 +23,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(ServerPlayer.class)
 public abstract class PlayerMixin {
     // Forge can defer adding player drops to the level until after the death hook returns.
-    @Inject(method = "drop(Lnet/minecraft/world/item/ItemStack;ZZ)Lnet/minecraft/world/entity/item/ItemEntity;", at = @At("RETURN"))
-    private void saltsLostItems$tagCapturedDrop(ItemStack stack, boolean random, boolean trace,
-                                                  CallbackInfoReturnable<ItemEntity> result) {
+    // The third argument became a Prediction in 26.3. Only the returned entity is needed.
+    @Inject(method = {
+            "drop(Lnet/minecraft/world/item/ItemStack;ZZ)Lnet/minecraft/world/entity/item/ItemEntity;",
+            "drop(Lnet/minecraft/world/item/ItemStack;ZLnet/minecraft/util/Prediction;)Lnet/minecraft/world/entity/item/ItemEntity;"
+    }, at = @At("RETURN"), require = 1)
+    private void saltsLostItems$tagCapturedDrop(CallbackInfoReturnable<ItemEntity> result) {
         var owner = DeathDropTrackingContext.currentPlayerId();
         if (owner != null && result.getReturnValue() != null) {
             ((TrackedItemEntity) result.getReturnValue()).saltsLostItems$setOwnerId(owner);

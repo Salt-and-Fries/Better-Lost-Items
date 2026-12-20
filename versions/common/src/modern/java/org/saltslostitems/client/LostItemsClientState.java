@@ -2,7 +2,6 @@ package org.saltslostitems.client;
 
 import net.minecraft.client.Minecraft;
 import org.saltslostitems.TraderTabStatePayload;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Small client-side state cache shared between trader screens and networking callbacks.
@@ -12,8 +11,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public final class LostItemsClientState {
     private static TraderTabStatePayload currentState;
-    private static double pendingMouseX = Double.NaN;
-    private static double pendingMouseY = Double.NaN;
+    private static TabCursor pendingCursor;
 
     private LostItemsClientState() {
     }
@@ -23,7 +21,7 @@ public final class LostItemsClientState {
      */
     public static void apply(TraderTabStatePayload state) {
         currentState = state;
-        if (Minecraft.getInstance().screen instanceof LostItemsMerchantScreenBridge bridge) {
+        if (ClientScreens.current(Minecraft.getInstance()) instanceof LostItemsMerchantScreenBridge bridge) {
             bridge.saltsLostItems$applyTabState(state);
         }
     }
@@ -46,7 +44,7 @@ public final class LostItemsClientState {
             return;
         }
 
-        if (!(client.screen instanceof LostItemsMerchantScreenBridge bridge)) {
+        if (!(ClientScreens.current(client) instanceof LostItemsMerchantScreenBridge bridge)) {
             currentState = null;
             return;
         }
@@ -60,27 +58,14 @@ public final class LostItemsClientState {
      * Captures current cursor coordinates before a tab switch recreates the screen.
      */
     public static void capturePendingMouse() {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.mouseHandler.isMouseGrabbed()) {
-            return;
-        }
-
-        pendingMouseX = minecraft.mouseHandler.xpos();
-        pendingMouseY = minecraft.mouseHandler.ypos();
+        Minecraft client = Minecraft.getInstance();
+        pendingCursor = client.mouseHandler.isMouseGrabbed() ? null : TabCursor.capture(client);
     }
 
-    /**
-     * Restores captured cursor coordinates after a new screen is initialized.
-     */
     public static void restorePendingMouse() {
-        if (Double.isNaN(pendingMouseX) || Double.isNaN(pendingMouseY)) {
-            return;
+        if (pendingCursor != null) {
+            pendingCursor.restore(Minecraft.getInstance());
+            pendingCursor = null;
         }
-
-        Minecraft minecraft = Minecraft.getInstance();
-        GLFW.glfwSetCursorPos(minecraft.getWindow().handle(), pendingMouseX, pendingMouseY);
-        minecraft.mouseHandler.setIgnoreFirstMove();
-        pendingMouseX = Double.NaN;
-        pendingMouseY = Double.NaN;
     }
 }

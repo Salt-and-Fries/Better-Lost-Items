@@ -490,12 +490,12 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     private void addPlayerInventorySlots(Inventory inventory, int x, int y) {
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
-                this.addSlot(new Slot(inventory, column + row * 9 + 9, x + column * 18, y + row * 18));
+                this.addSlot(new RecoverySlot(inventory, column + row * 9 + 9, x + column * 18, y + row * 18, RecoverySlot.Group.INVENTORY));
             }
         }
 
         for (int column = 0; column < 9; column++) {
-            this.addSlot(new Slot(inventory, column, x + column * 18, y + 58));
+            this.addSlot(new RecoverySlot(inventory, column, x + column * 18, y + 58, RecoverySlot.Group.HOTBAR));
         }
     }
 
@@ -601,8 +601,8 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
         var id = serverPlayer.getUUID();
         var counts = storage.counts(id);
         revision = storage.revision(id);
-        int left = Mth.clamp(getLeftScrollRow(), 0, maxScrollRow(counts.lost()));
-        int right = Mth.clamp(getRightScrollRow(), 0, maxScrollRow(counts.purchased()));
+        int left = Math.max(0, Math.min(getLeftScrollRow(), maxScrollRow(counts.lost())));
+        int right = Math.max(0, Math.min(getRightScrollRow(), maxScrollRow(counts.purchased())));
         menuData.set(DATA_LEFT_SCROLL, left);
         menuData.set(DATA_RIGHT_SCROLL, right);
         menuData.set(DATA_LOST_COUNT, counts.lost());
@@ -699,9 +699,9 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     /**
      * Read-only slot used for the left lost-loot preview grid.
      */
-    private static class PreviewSlot extends Slot {
+    private static class PreviewSlot extends RecoverySlot {
         private PreviewSlot(SimpleContainer container, int slot, int x, int y) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Group.CONTAINER);
         }
 
         @Override
@@ -718,9 +718,9 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     /**
      * Output slot backed by persistent retrieved-loot storage instead of a normal inventory.
      */
-    private class PurchasedSlot extends Slot {
+    private class PurchasedSlot extends RecoverySlot {
         private PurchasedSlot(SimpleContainer container, int slot, int x, int y) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Group.RESULT);
         }
 
         @Override
@@ -743,9 +743,9 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     /**
      * Input slot for the configured death-loot payment item.
      */
-    private class PaymentSlot extends Slot {
+    private class PaymentSlot extends RecoverySlot {
         private PaymentSlot(SimpleContainer container, int slot, int x, int y) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Group.INPUT);
         }
 
         @Override
@@ -757,9 +757,9 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     /**
      * Input slot for the fetch journey supply.
      */
-    private class JourneySupplySlot extends Slot {
+    private class JourneySupplySlot extends RecoverySlot {
         private JourneySupplySlot(SimpleContainer container, int slot, int x, int y) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Group.INPUT);
         }
 
         @Override
@@ -776,9 +776,9 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     /**
      * Input slot for optional burned-loot fetch supplies.
      */
-    private class BurnedFetchSlot extends Slot {
+    private class BurnedFetchSlot extends RecoverySlot {
         private BurnedFetchSlot(SimpleContainer container, int slot, int x, int y) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Group.INPUT);
         }
 
         @Override
@@ -795,9 +795,9 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     /**
      * Input slot for optional void/fallen-loot fetch supplies.
      */
-    private class VoidFetchSlot extends Slot {
+    private class VoidFetchSlot extends RecoverySlot {
         private VoidFetchSlot(SimpleContainer container, int slot, int x, int y) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Group.INPUT);
         }
 
         @Override

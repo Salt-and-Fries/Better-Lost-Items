@@ -42,7 +42,9 @@ The numbers below match the original review. The last column distinguishes check
 
 ## Verification results
 
-The server regression suite passed on all eight targets before the release was renumbered to 1.4. Each target ran the server fixtures in a fresh world. A separate clean production build ran all 87 Gradle tasks, including `verifyModJars`. Archive checks covered loader metadata, entry points, textures, declared mixins and the absence of test classes and obsolete messages. JVM verification loaded the compiled classes against each development classpath and checked the merchant screen mixin targets.
+Dedicated server regression checks passed on all 14 build targets using fresh worlds. Minecraft 26.4 and 26.4.1 use identical JARs for each loader. Additional isolated servers loaded the production JARs for 26.2, 26.3, 26.4 and 26.4.1. The checks verified command and menu registration, constructed the 64-slot recovery menu and captured a stack of four paper items. On both loaders, the 26.4.1 server redeemed the stack from a 26.4 player file, saved it with data version 5141 and kept a byte-for-byte backup of the original file.
+
+The clean production build includes `verifyModJars`. Archive checks cover loader metadata, entry points, textures, declared mixins and the absence of test classes and obsolete messages. JVM verification also checks the compiled classes against the development classpaths and the merchant screen mixin targets.
 
 | Minecraft | Fabric | Second loader | Production JARs |
 | --- | --- | --- | --- |
@@ -50,6 +52,10 @@ The server regression suite passed on all eight targets before the release was r
 | 1.21.1 | Passed | NeoForge passed | Both verified |
 | 1.21.11 | Passed | NeoForge passed | Both verified |
 | 26.1.2 | Passed | NeoForge passed | Both verified |
+| 26.2 | Passed | NeoForge passed | Both loaded |
+| 26.3 | Passed | NeoForge passed | Both loaded |
+| 26.4 | Passed | NeoForge passed | Both 26.4.x JARs loaded |
+| 26.4.1 | Packaged JAR passed | NeoForge packaged JAR passed | Same two 26.4.x JARs |
 
 ## Running the checks
 
@@ -62,10 +68,15 @@ With the [build prerequisites](README.md#building-from-source) installed, run th
 .\gradlew.bat -I tests/server.gradle :1.21.1:fabric:runServer :1.21.1:neoforge:runServer
 .\gradlew.bat -I tests/server.gradle :1.21.11:fabric:runServer :1.21.11:neoforge:runServer
 .\gradlew.bat -I tests/server.gradle :26.1.2:fabric:runServer :26.1.2:neoforge:runServer
+.\gradlew.bat -I tests/server.gradle :26.2:fabric:runServer :26.2:neoforge:runServer
+.\gradlew.bat -I tests/server.gradle :26.3:fabric:runServer :26.3:neoforge:runServer
+.\gradlew.bat -I tests/server.gradle :26.4:fabric:runServer :26.4:neoforge:runServer
 .\gradlew.bat build
 ```
 
-Each successful server prints `SLI SERVER CHECKS PASSED`. The malformed data, failed import and blocked writes intentionally produce error logs. Completed runs are archived under `.gradle/regression/<game>-<loader>/`. The final regular build restores production classes and runs `verifyModJars` to check all eight installable JARs and reject test fixtures.
+Each successful server prints `SLI SERVER CHECKS PASSED`. The malformed data, failed import and blocked writes intentionally produce error logs. Completed runs are archived under `.gradle/regression/<game>-<loader>/`. The final regular build restores production classes and runs `verifyModJars` to check all 14 installable JARs and reject test fixtures.
+
+The Gradle tasks use 26.4 as the compilation target. To check patch compatibility after a change, install the same build in fresh 26.4 and 26.4.1 server instances with the corresponding [loader dependencies](README.md#installation). Check the recovery menu, command registration and item capture on each. Save a captured stack on 26.4, copy the player cache into a disposable 26.4.1 world, then redeem it. Check that the new JSON has data version 5141 and that the `.v5136.bak` file matches the 26.4 original.
 
 ## Limits and remaining release checks
 

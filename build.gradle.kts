@@ -16,6 +16,39 @@ prism {
         license = "All-Rights-Reserved"
     }
 
+    version("26.4") {
+        neoFormVersion = "26.4-1"
+        fabric {
+            loaderVersion = "0.20.1"
+            fabricApi("0.169.4+26.4")
+        }
+        neoforge {
+            loaderVersion = "26.4.0.34-beta"
+        }
+    }
+
+    version("26.3") {
+        neoFormVersion = "26.3-2"
+        fabric {
+            loaderVersion = "0.20.1"
+            fabricApi("0.166.2+26.3")
+        }
+        neoforge {
+            loaderVersion = "26.3.0.119"
+        }
+    }
+
+    version("26.2") {
+        neoFormVersion = "26.2-2"
+        fabric {
+            loaderVersion = "0.20.1"
+            fabricApi("0.161.0+26.2")
+        }
+        neoforge {
+            loaderVersion = "26.2.0.93"
+        }
+    }
+
     version("26.1.2") {
         neoFormVersion = "26.1.2-1"
         fabric {
@@ -71,9 +104,25 @@ subprojects {
         val minecraft = parent!!.name
         val family = if (minecraft in setOf("1.20.1", "1.21.1")) "classic" else "modern"
         val loader = name
+        val drop = if (minecraft.startsWith("26.")) minecraft.split('.')[1].toInt() else 0
         plugins.withId("java") {
             extensions.getByType<SourceSetContainer>().named("main") {
+                if (drop > 0) {
+                    val source = if (loader == "common") "java" else loader
+                    java.srcDir(rootProject.file("versions/common/src/26/$source"))
+                }
                 if (loader == "common") {
+                    val registries = if (drop >= 2) "26_2" else "pre26_2"
+                    java.srcDir(rootProject.file("versions/common/src/$registries/java"))
+                    if (drop < 4) {
+                        java.srcDir(rootProject.file("versions/common/src/pre26_4/java"))
+                        if (drop > 0) java.srcDir(rootProject.file("versions/common/src/26/legacyGui"))
+                    }
+                    val inventory = if (drop >= 3) "26_3" else "pre26_3"
+                    java.srcDir(rootProject.file("versions/common/src/$inventory/java"))
+                    if (family == "modern" && drop < 3) {
+                        java.srcDir(rootProject.file("versions/common/src/modern/glfw"))
+                    }
                     java.srcDir(rootProject.file("versions/common/src/minecraft/java"))
                     java.srcDir(rootProject.file("versions/common/src/$family/java"))
                     if (minecraft != "1.20.1") {
@@ -81,6 +130,12 @@ subprojects {
                     }
                 } else if (loader == "fabric" || loader == "neoforge") {
                     java.srcDir(rootProject.file("versions/common/src/$loader/java"))
+                    if (loader == "fabric" && drop < 4) {
+                        java.srcDir(rootProject.file("versions/common/src/pre26_4/fabric"))
+                    }
+                    if (loader == "neoforge" && drop in 1..3) {
+                        java.srcDir(rootProject.file("versions/common/src/26/legacyNeoForge"))
+                    }
                 }
             }
             if (minecraft == "1.20.1" && loader == "fabric") {
@@ -90,6 +145,12 @@ subprojects {
                         filter { line -> if (line.contains("\"refmap\"")) null else line }
                     }
                 }
+            }
+            if (minecraft == "26.4" && loader != "common") {
+                val distribution = extensions.getByType<BasePluginExtension>().archivesName.map {
+                    it.replace("-26.4-", "-26.4.x-")
+                }
+                tasks.withType<Jar>().configureEach { archiveBaseName.set(distribution) }
             }
             tasks.named<Jar>("jar") {
                 from(rootProject.file("LICENSE.txt"))
@@ -123,7 +184,8 @@ val expectedMods = loaders.associate { loader ->
         "forge" -> "Forge" to "META-INF/mods.toml"
         else -> "NeoForge" to "META-INF/neoforge.mods.toml"
     }
-    val name = "salts_lost_items-${loader.parent!!.name}-$platform-$version.jar"
+    val game = if (loader.parent!!.name == "26.4") "26.4.x" else loader.parent!!.name
+    val name = "salts_lost_items-$game-$platform-$version.jar"
     name to metadata
 }
 
@@ -160,6 +222,16 @@ val verifyModJars = tasks.register("verifyModJars") {
                 val fixtures = listOf("ServerChecks", "MarketChecks", "StorageChecks", "FetchChecks", "ContainerChecks", "TestInput")
                 for (fixture in fixtures) {
                     check(jar.getEntry("$base/$fixture.class") == null) { "$name contains test class $fixture" }
+                }
+                if ("-26.4.x-" in name) {
+                    val manifest = jar.getInputStream(jar.getEntry(metadata)).bufferedReader().use { it.readText() }
+                    val compact = manifest.filterNot { it.isWhitespace() }
+                    if (metadata == "fabric.mod.json") {
+                        check("\"minecraft\":[\"26.4\",\"26.4.1\"]" in compact) { "$name must support both 26.4 releases" }
+                    } else {
+                        check("versionRange=\"[26.4,26.4.1]\"" in compact) { "$name has the wrong Minecraft range" }
+                        check("versionRange=\"[26.4.0.34-beta,)\"" in compact) { "$name must allow 26.4 NeoForge" }
+                    }
                 }
                 if (metadata == "META-INF/mods.toml") {
                     check(jar.getEntry("salts_lost_items.refmap.json") != null) { "$name is missing its Forge refmap" }

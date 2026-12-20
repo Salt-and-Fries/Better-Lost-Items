@@ -109,7 +109,7 @@ These are especially useful for testing the recovery UI.
 
 ## Installation
 
-Install the JAR for your exact Minecraft version and loader in the `mods` folder on both the client and server. Fabric also requires Fabric API. Remove the previous JAR before upgrading. Install the same version of Salt's Lost Items on the client and server.
+Install the JAR for your Minecraft version and loader in the `mods` folder on both the client and server. Fabric also requires Fabric API. Remove the previous JAR before upgrading. Install the same version of Salt's Lost Items on the client and server.
 
 | Minecraft | Java | Fabric Loader | Fabric API | Forge | NeoForge |
 | --- | --- | --- | --- | --- | --- |
@@ -117,8 +117,12 @@ Install the JAR for your exact Minecraft version and loader in the `mods` folder
 | 1.21.1 | 21 | 0.16.10 | 0.116.1+1.21.1 | — | 21.1.95 |
 | 1.21.11 | 21 | 0.19.2 | 0.141.4+1.21.11 | — | 21.11.42 |
 | 26.1.2 | 25 | 0.19.2 | 0.149.0+26.1.2 | — | 26.1.2.59-beta |
+| 26.2 | 25 | 0.20.1 | 0.161.0+26.2 | — | 26.2.0.93 |
+| 26.3 | 25 | 0.20.1 | 0.166.2+26.3 | — | 26.3.0.119 |
+| 26.4 | 25 | 0.20.1 | 0.169.4+26.4 | — | 26.4.0.34-beta |
+| 26.4.1 | 25 | 0.20.1 | 0.170.0+26.4.1 | — | 26.4.1.3-beta |
 
-The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `salts_lost_items-1.21.1-NeoForge-1.4.jar`.
+**For Minecraft 26.4 and 26.4.1, use the same 26.4.x file for your loader.** Choose `salts_lost_items-26.4.x-Fabric-1.4.jar` or `salts_lost_items-26.4.x-NeoForge-1.4.jar`. Use the Fabric API or NeoForge release for your installed Minecraft version. The table lists the combinations tested. Future 26.4 patches have not been tested.
 
 ## Building from source
 
@@ -128,12 +132,13 @@ Install JDK 25 for Gradle and Prism. The wrapper selects a Java 25 daemon, and t
 .\gradlew.bat build
 ```
 
-The eight installable JARs are collected in `build/mods/`. The build runs `verifyModJars` to check the loader metadata, common code, screens, textures and mixins in those archives. To work on one target, use its Gradle path. Its JAR is written to `versions/<minecraft>/<loader>/build/libs/` alongside a separate sources archive.
+The 14 installable JARs are collected in `build/mods/`. The build runs `verifyModJars` to check the loader metadata, common code, screens, textures and mixins in those archives. To work on one target, use its Gradle path. Both 26.4 releases use the `:26.4` project. Its JAR is written to `versions/<minecraft>/<loader>/build/libs/` alongside a separate sources archive.
 
 ```powershell
 .\gradlew.bat :1.21.1:neoforge:build
 .\gradlew.bat :1.20.1:forge:runClient
 .\gradlew.bat :26.1.2:fabric:runServer
+.\gradlew.bat :26.4:fabric:build :26.4:neoforge:build
 ```
 
 ### Repository layout
@@ -141,7 +146,8 @@ The eight installable JARs are collected in `build/mods/`. The build runs `verif
 - `settings.gradle.kts` declares the Prism projects. `build.gradle.kts` sets dependency versions, metadata, shared source directories and packaging.
 - `versions/common/src/main/` holds loader-free Java types, translations, textures and the mod icon.
 - `versions/common/src/minecraft/` holds the storage, trading, recovery menu, fetch and network dispatch code compiled against each Minecraft target.
-- `versions/common/src/classic/` covers 1.20.1 and 1.21.1. `modern/` covers 1.21.11 and 26.1.2. `components/` contains the data component and packet codec code used from 1.21.1 onward.
+- `versions/common/src/classic/` covers 1.20.1 and 1.21.1. `modern/` covers 1.21.11 and all supported 26.x releases. `components/` contains the data component and packet codec code used from 1.21.1 onward.
+- `versions/common/src/26/` shares the 26.x screens and loader bindings. The `26_2`, `26_3` and `pre26_*` source directories isolate changes to registries, cursor handling, inventory returns and slot sections.
 - `versions/common/src/fabric/` and `versions/common/src/neoforge/` hold the entry points shared by those loaders.
 - `versions/<minecraft>/common/` contains the version-specific screens, API adapters, pack metadata and mixin configuration.
 - `versions/<minecraft>/<loader>/` contains each loader’s metadata, network bindings and remaining platform hooks.
@@ -149,6 +155,8 @@ The eight installable JARs are collected in `build/mods/`. The build runs `verif
 ## Upgrades and backups
 
 **Update both the client and server together.** Version 1.4 changes the menu messages and save format. Stop the server and back up the whole world, player data and config before updating. Test world upgrades on a copy, especially with modded items. Keep the original backup for a downgrade.
+
+The shared 26.4.x JAR reads the data version from the running game. Upgrading from 26.4 to 26.4.1 can update saved items. To return to 26.4, restore a backup from before the upgrade.
 
 The world’s `salts_lost_items/` directory includes public stock in `unclaimed_items.json`, personal caches under `players/` and the capture journal `captures.jsonl`. Keep these together with the same world and player saves when restoring. A previous snapshot may be available as `.bak`. During upgrades, `.unversioned.bak` or `.v<version>.bak` preserves the earlier file.
 

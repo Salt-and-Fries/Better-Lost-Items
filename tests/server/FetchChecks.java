@@ -5,7 +5,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -129,7 +128,7 @@ public final class FetchChecks {
 
     private static void checkSpawnPositions(ServerLevel level) {
         // The disposable world is a grass superflat. Avoid assuming any particular build height.
-        for (var type : List.of(EntityType.WANDERING_TRADER, EntityType.TRADER_LLAMA)) {
+        for (var type : List.of(TradeTypes.TRADER, TradeTypes.LLAMA)) {
             boolean found = false;
             for (int x = 1; x <= 14; x++) {
                 int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, 10);

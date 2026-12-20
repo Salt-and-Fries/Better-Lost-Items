@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.saltslostitems.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "AbstractVillagerAccessor",
+    "ItemEntityMixin",
+    "LivingEntityMixin",
+    "MerchantMenuAccessor",
+    "MobMixin",
+    "PlayerMixin",
+    "ServerLevelMixin",
+    "WanderingTraderMixin",
+    "ItemLifecycleMixin",
+    "ItemRemovalMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  },
+  "client": [
+    "client.MerchantScreenMixin"
+  ]
+}

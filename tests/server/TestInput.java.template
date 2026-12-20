@@ -7,7 +7,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ENTITY_TYPES;
 import net.minecraft.world.entity.TRADER_CLASS;
 import net.minecraft.world.entity.VILLAGER_CLASS;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -31,11 +31,11 @@ final class TestInput {
     }
 
     static Villager villager(MinecraftServer server) {
-        return new Villager(EntityType.VILLAGER, server.overworld());
+        return new Villager(ENTITY_TYPES.VILLAGER, server.overworld());
     }
 
     static WanderingTrader trader(MinecraftServer server, int id) {
-        var trader = new WanderingTrader(EntityType.WANDERING_TRADER, server.overworld());
+        var trader = new WanderingTrader(ENTITY_TYPES.WANDERING_TRADER, server.overworld());
         trader.setId(id);
         trader.setPos(4, 78, 4);
         ServerChecks.check(server.overworld().addFreshEntity(trader), "add high-ID trader");

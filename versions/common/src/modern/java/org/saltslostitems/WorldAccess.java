@@ -1,5 +1,6 @@
 package org.saltslostitems;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -7,13 +8,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.equine.TraderLlama;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.server.permissions.PermissionProviderCheck;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.phys.AABB;
 
-import java.util.function.Predicate;
 
 /** Minecraft operations whose names or signatures differ between API generations. */
 public final class WorldAccess {
@@ -23,13 +26,17 @@ public final class WorldAccess {
 
     private WorldAccess() {}
 
+    static int dataVersion() {
+        return SharedConstants.getCurrentVersion().dataVersion().version();
+    }
+
     static boolean traderSpawningEnabled(ServerLevel level) {
         return level.getGameRules().get(GameRules.SPAWN_WANDERING_TRADERS)
                 && level.getGameRules().get(GameRules.SPAWN_MOBS);
     }
 
-    static Predicate<CommandSourceStack> canManageCache() {
-        return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS);
+    static PermissionProviderCheck<CommandSourceStack> canManageCache() {
+        return Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
     }
 
     static WanderingTrader trader(Entity entity) {
@@ -37,12 +44,11 @@ public final class WorldAccess {
     }
 
     static WanderingTrader spawnTrader(ServerLevel level, BlockPos pos) {
-        return EntityType.WANDERING_TRADER.spawn(level, pos, EntitySpawnReason.EVENT);
+        return trader(TradeTypes.TRADER.spawn(level, pos, EntitySpawnReason.EVENT));
     }
 
     static void spawnLlama(ServerLevel level, BlockPos pos, Entity trader) {
-        var llama = EntityType.TRADER_LLAMA.spawn(level, pos, EntitySpawnReason.EVENT);
-        if (llama != null) {
+        if (TradeTypes.LLAMA.spawn(level, pos, EntitySpawnReason.EVENT) instanceof TraderLlama llama) {
             llama.setLeashedTo(trader, true);
         }
     }

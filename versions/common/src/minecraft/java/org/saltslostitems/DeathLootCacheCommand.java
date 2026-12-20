@@ -75,7 +75,7 @@ public final class DeathLootCacheCommand {
                 continue;
             }
             for (LostItemEntry supply : supplies) {
-                player.getInventory().placeItemBackInInventory(supply.stack().copy());
+                InventoryAccess.refund(player, supply.stack().copy());
             }
             refresh(player);
             totalCleared += clearedCount;

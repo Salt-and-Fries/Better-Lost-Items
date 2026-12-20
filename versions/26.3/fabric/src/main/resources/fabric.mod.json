@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${version}",
+  "name": "${mod_name}",
+  "description": "${description}",
+  "license": "${license}",
+  "authors": [
+    "Salt and Fries"
+  ],
+  "entrypoints": {
+    "main": [
+      "org.saltslostitems.SaltsLostItemsFabric"
+    ],
+    "client": [
+      "org.saltslostitems.client.SaltsLostItemsFabricClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${fabric_loader_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=${java_version}",
+    "fabric-api": "*"
+  },
+  "icon": "assets/salts_lost_items/icon.png",
+  "mixins": [
+    "salts_lost_items.mixins.json"
+  ]
+}

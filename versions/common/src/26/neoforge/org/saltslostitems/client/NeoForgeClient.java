@@ -1,0 +1,29 @@
+package org.saltslostitems.client;
+
+import net.minecraft.client.Minecraft;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import org.saltslostitems.LostItemsNetworking;
+import org.saltslostitems.RecoveryRulesPayload;
+import org.saltslostitems.TraderTabStatePayload;
+
+public final class NeoForgeClient {
+    private NeoForgeClient() {}
+
+    public static void register(IEventBus bus, ModContainer container) {
+        RecoveryScreenRegistration.register(bus);
+        container.registerExtensionPoint(IConfigScreenFactory.class,
+                (mod, parent) -> new SaltsLostItemsConfigScreen(parent));
+        NeoForge.EVENT_BUS.addListener((ClientTickEvent.Post event) -> LostItemsClientState.tick(Minecraft.getInstance()));
+        LostItemsNetworking.registerClient(ClientPacketDistributor::sendToServer);
+        bus.addListener((RegisterClientPayloadHandlersEvent event) -> {
+            event.register(TraderTabStatePayload.TYPE, (packet, context) -> LostItemsClientState.apply(packet));
+            event.register(RecoveryRulesPayload.TYPE, (packet, context) -> LostItemsNetworking.receiveRules(packet));
+        });
+    }
+}

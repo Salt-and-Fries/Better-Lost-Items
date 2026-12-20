@@ -10,7 +10,6 @@ import com.mojang.datafixers.DataFixer;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
-import net.minecraft.SharedConstants;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.util.datafix.fixes.References;
 
@@ -35,7 +34,8 @@ final class RecoveryFiles {
     private static final int SCHEMA = 1;
     private static final int PRE_COMPONENTS = 3465; // Minecraft 1.20.1
     private static final int FIRST_COMPONENTS = 3955; // First supported component version, 1.21.1
-    private static final int CURRENT = SharedConstants.WORLD_VERSION;
+    // A single JAR can run on multiple patches. WORLD_VERSION would be inlined by javac.
+    private static final int CURRENT = WorldAccess.dataVersion();
 
     private final RegistryOps<JsonElement> ops;
     private final DataFixer fixer;

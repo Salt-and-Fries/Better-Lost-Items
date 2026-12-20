@@ -8,8 +8,9 @@ allprojects { proj ->
     def fixtures = rootProject.file('tests/server')
     def generated = proj.file('build/testServerSources')
     def original = rootProject.file('versions/common/src/minecraft/java/org/saltslostitems/SaltsLostItems.java')
+    def containers = rootProject.file('tests/' + (game == '1.20.1' ? 'legacy' : 'components') + '/ContainerChecks.java')
     def prepare = tasks.register('prepareServerChecks') {
-        inputs.files(original, new File(fixtures, 'TestInput.java.template'))
+        inputs.files(original, containers, new File(fixtures, 'TestInput.java.template'))
         inputs.property('game', game)
         outputs.dir(generated)
         doLast {
@@ -22,10 +23,14 @@ allprojects { proj ->
             new File(generated, 'SaltsLostItems.java').text = original.text
                     .replace(start, 'ServerChecks.verifyLaunch();\n        ' + start)
                     .replace(tick, tick + '\n        ServerChecks.tick(server);')
+            new File(generated, 'ContainerChecks.java').text = game in ['26.3', '26.4', '26.4.1']
+                    ? containers.text.replace('new BundleContents.Mutable(BundleContents.EMPTY)', 'new BundleContents.Mutable()')
+                    : containers.text
             new File(generated, 'TestInput.java').text = new File(fixtures, 'TestInput.java.template').text
+                    .replace('ENTITY_TYPES', game in ['26.2', '26.3', '26.4', '26.4.1'] ? 'EntityTypes' : 'EntityType')
                     .replace('VILLAGER_CLASS', game in ['1.20.1', '1.21.1'] ? 'npc.Villager' : 'npc.villager.Villager')
                     .replace('TRADER_CLASS', game in ['1.20.1', '1.21.1'] ? 'npc.WanderingTrader' : 'npc.wanderingtrader.WanderingTrader')
-                    .replace('CLICK_TYPE', game == '26.1.2' ? 'ContainerInput' : 'ClickType')
+                    .replace('CLICK_TYPE', game.startsWith('26.') ? 'ContainerInput' : 'ClickType')
                     .replace('CLIENT_INFO', game == '1.20.1' ? '' : ', net.minecraft.server.level.ClientInformation.createDefault()')
                     .replace('COOKIE', game == '1.20.1' ? '' : ', net.minecraft.server.network.CommonListenerCookie.createInitial(profile, false)')
         }
@@ -36,7 +41,6 @@ allprojects { proj ->
         compile.exclude { entry -> entry.file == original }
         compile.source(proj.fileTree(generated).matching { include '*.java' })
         compile.source(proj.fileTree(fixtures).matching { include '*.java' })
-        compile.source(rootProject.file('tests/' + (game == '1.20.1' ? 'legacy' : 'components') + '/ContainerChecks.java'))
     }
     tasks.matching { it.name == 'runServer' }.configureEach { task ->
         def folder = rootProject.file('.gradle/regression/' + game + '-' + proj.name)

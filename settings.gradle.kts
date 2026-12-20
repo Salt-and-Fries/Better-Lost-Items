@@ -1,6 +1,10 @@
 pluginManagement {
     repositories {
         maven { url = uri("https://maven.leclowndu93150.dev/releases") }
+        maven {
+            url = uri("https://nexus.gtnewhorizons.com/repository/public/")
+            content { includeGroup("com.gtnewhorizons") }
+        }
         gradlePluginPortal()
         mavenCentral()
         maven { url = uri("https://maven.fabricmc.net/") }
@@ -11,7 +15,7 @@ pluginManagement {
 
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "0.9.0"
-    id("dev.prism.settings") version "0.6.8"
+    id("dev.prism.settings") version "0.7.1"
 }
 
 rootProject.name = "Salt's Lost Items"
@@ -19,6 +23,21 @@ rootProject.name = "Salt's Lost Items"
 prism {
     sharedCommon("versions/common")
 
+    version("26.4") {
+        common()
+        fabric()
+        neoforge()
+    }
+    version("26.3") {
+        common()
+        fabric()
+        neoforge()
+    }
+    version("26.2") {
+        common()
+        fabric()
+        neoforge()
+    }
     version("26.1.2") {
         common()
         fabric()
