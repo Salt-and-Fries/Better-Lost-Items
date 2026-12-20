@@ -118,7 +118,7 @@ Install the JAR for your exact Minecraft version and loader in the `mods` folder
 | 1.21.11 | 21 | 0.19.2 | 0.141.4+1.21.11 | — | 21.11.42 |
 | 26.1.2 | 25 | 0.19.2 | 0.149.0+26.1.2 | — | 26.1.2.59-beta |
 
-The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `salts_lost_items-1.21.1-NeoForge-1.3.1.jar`.
+The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `salts_lost_items-1.21.1-NeoForge-1.4.jar`.
 
 ## Building from source
 
@@ -148,7 +148,7 @@ The eight installable JARs are collected in `build/mods/`. The build runs `verif
 
 ## Upgrades and backups
 
-**Update both the client and server together.** Version 1.3.1 changes the menu messages and save format. Stop the server and back up the whole world, player data and config before updating. Test world upgrades on a copy, especially with modded items. Keep the original backup for a downgrade.
+**Update both the client and server together.** Version 1.4 changes the menu messages and save format. Stop the server and back up the whole world, player data and config before updating. Test world upgrades on a copy, especially with modded items. Keep the original backup for a downgrade.
 
 The world’s `salts_lost_items/` directory includes public stock in `unclaimed_items.json`, personal caches under `players/` and the capture journal `captures.jsonl`. Keep these together with the same world and player saves when restoring. A previous snapshot may be available as `.bak`. During upgrades, `.unversioned.bak` or `.v<version>.bak` preserves the earlier file.
 

@@ -1,6 +1,6 @@
-# Salt's Lost Items 1.3.1 fixes and verification
+# Salt's Lost Items 1.4 fixes and verification
 
-This is the follow-up to the [31 findings in the 1.3 review](REVIEW.md). Install the matching 1.3.1 build on both sides. The recovery protocol and cache format changed. Before upgrading, stop the server and back up the world, player data and config together. See [upgrades and backups](README.md#upgrades-and-backups).
+This is the follow-up to the [31 findings in the 1.3 review](REVIEW.md). Install the matching 1.4 build on both sides. The recovery protocol and cache format changed. Before upgrading, stop the server and back up the world, player data and config together. See [upgrades and backups](README.md#upgrades-and-backups).
 
 ## What changed
 
@@ -42,7 +42,7 @@ The numbers below match the original review. The last column distinguishes check
 
 ## Verification results
 
-The final 1.3.1 run passed on all eight targets. Each target ran the server fixtures in a fresh world. A separate clean production build ran all 87 Gradle tasks, including `verifyModJars`. Archive checks covered loader metadata, entry points, textures, declared mixins and the absence of test classes and obsolete messages. JVM verification loaded the compiled classes against each development classpath and checked the merchant screen mixin targets.
+The server regression suite passed on all eight targets before the release was renumbered to 1.4. Each target ran the server fixtures in a fresh world. A separate clean production build ran all 87 Gradle tasks, including `verifyModJars`. Archive checks covered loader metadata, entry points, textures, declared mixins and the absence of test classes and obsolete messages. JVM verification loaded the compiled classes against each development classpath and checked the merchant screen mixin targets.
 
 | Minecraft | Fabric | Second loader | Production JARs |
 | --- | --- | --- | --- |

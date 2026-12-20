@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.1 recovery and market fixes
+## 1.4 recovery and market fixes
 
 - Made recovery claims and public sales check the live stack and available space before delivery. Fixed duplicate change, interrupted payments and lost remainders.
 - Separated public offers from normal trader saves and bound tab changes to the active customer.

@@ -1,6 +1,6 @@
 # Salt's Lost Items 1.3 code and gameplay review
 
-> Historical review of the 1.3 implementation at `d8cfc58`. The line links refer to that revision. See [fixes and verification for 1.3.1](FIXES.md) for the current status.
+> Historical review of the 1.3 implementation at `d8cfc58`. The line links refer to that revision. See [fixes and verification for 1.4](FIXES.md) for the current status.
 
 **Recommendation — Hold the release.** The recovery menu can return a paid stack more than once. Two players can also buy the same final unit from different traders. Both happened on every Minecraft version tested. The mod can also delete legitimate items, including most of a stack when upgrading from 1.20.1.
 
