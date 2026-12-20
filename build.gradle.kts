@@ -5,13 +5,13 @@ plugins {
     id("dev.prism")
 }
 
-group = "org.betterLostItems"
+group = "org.saltslostitems"
 version = "1.3"
 
 prism {
     metadata {
-        modId = "better_lost_items"
-        name = "Better Lost Items"
+        modId = "salts_lost_items"
+        name = "Salt's Lost Items"
         description = "Tracks despawned and death-lost items, then lets players recover them through wandering traders."
         license = "All-Rights-Reserved"
     }
@@ -57,8 +57,8 @@ prism {
         forge {
             loaderVersion = "47.4.0"
             mixins {
-                config("better_lost_items.mixins.json")
-                refmap("better_lost_items.refmap.json")
+                config("salts_lost_items.mixins.json")
+                refmap("salts_lost_items.refmap.json")
             }
         }
     }
@@ -86,7 +86,7 @@ subprojects {
             if (minecraft == "1.20.1" && loader == "fabric") {
                 // Forge consumes a refmap. Loom remaps Fabric injections directly.
                 tasks.named<ProcessResources>("processResources") {
-                    filesMatching("better_lost_items.mixins.json") {
+                    filesMatching("salts_lost_items.mixins.json") {
                         filter { line -> if (line.contains("\"refmap\"")) null else line }
                     }
                 }
@@ -107,7 +107,7 @@ val collectMods = tasks.register<Sync>("collectMods") {
     for (loader in loaders) {
         dependsOn("${loader.path}:assemble")
         from(loader.layout.buildDirectory.dir("libs")) {
-            include("better_lost_items-*-${rootProject.version}.jar")
+            include("salts_lost_items-*-${rootProject.version}.jar")
         }
     }
 }
@@ -123,7 +123,7 @@ val expectedMods = loaders.associate { loader ->
         "forge" -> "Forge" to "META-INF/mods.toml"
         else -> "NeoForge" to "META-INF/neoforge.mods.toml"
     }
-    val name = "better_lost_items-${loader.parent!!.name}-$platform-$version.jar"
+    val name = "salts_lost_items-${loader.parent!!.name}-$platform-$version.jar"
     name to metadata
 }
 
@@ -140,11 +140,11 @@ val verifyModJars = tasks.register("verifyModJars") {
         }
         for ((name, metadata) in expectedMods) {
             ZipFile(jars.getValue(name)).use { jar ->
-                val base = "org/betterLostItems/better_lost_items"
+                val base = "org/saltslostitems"
                 val entries = listOf(
                     metadata,
-                    "better_lost_items.mixins.json",
-                    "assets/better_lost_items/textures/gui/lost_items_recovery.png",
+                    "salts_lost_items.mixins.json",
+                    "assets/salts_lost_items/textures/gui/lost_items_recovery.png",
                     "$base/LostItemsStorage.class",
                     "$base/client/LostItemsRecoveryMenuScreen.class",
                     "$base/mixin/ItemEntityMixin.class"
@@ -153,7 +153,7 @@ val verifyModJars = tasks.register("verifyModJars") {
                     check(jar.getEntry(entry) != null) { "$name is missing $entry" }
                 }
                 if (metadata == "META-INF/mods.toml") {
-                    check(jar.getEntry("better_lost_items.refmap.json") != null) { "$name is missing its Forge refmap" }
+                    check(jar.getEntry("salts_lost_items.refmap.json") != null) { "$name is missing its Forge refmap" }
                 }
             }
         }

@@ -1,0 +1,22 @@
+package org.saltslostitems;
+
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.neoforge.network.registration.PayloadRegistrar;
+import org.saltslostitems.client.NeoForgeClient;
+
+final class NeoForgePlatform {
+    private NeoForgePlatform() {}
+
+    static void initializeClient(IEventBus bus, ModContainer container) {
+        if (FMLEnvironment.getDist().isClient()) {
+            NeoForgeClient.register(bus, container);
+        }
+    }
+
+    static void registerClientbound(PayloadRegistrar registrar) {
+        registrar.playToClient(TraderTabStatePayload.TYPE, TraderTabStatePayload.STREAM_CODEC);
+        registrar.playToClient(RecoveryScreenPayload.TYPE, RecoveryScreenPayload.STREAM_CODEC);
+    }
+}

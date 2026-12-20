@@ -14,7 +14,7 @@ plugins {
     id("dev.prism.settings") version "0.6.8"
 }
 
-rootProject.name = "Better Lost Items"
+rootProject.name = "Salt's Lost Items"
 
 prism {
     sharedCommon("versions/common")

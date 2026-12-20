@@ -10,10 +10,10 @@
   ],
   "entrypoints": {
     "main": [
-      "org.betterLostItems.better_lost_items.BetterLostItemsFabric"
+      "org.saltslostitems.SaltsLostItemsFabric"
     ],
     "client": [
-      "org.betterLostItems.better_lost_items.client.BetterLostItemsFabricClient"
+      "org.saltslostitems.client.SaltsLostItemsFabricClient"
     ]
   },
   "depends": {
@@ -22,8 +22,8 @@
     "java": ">=${java_version}",
     "fabric-api": "*"
   },
-  "icon": "assets/better_lost_items/icon.png",
+  "icon": "assets/salts_lost_items/icon.png",
   "mixins": [
-    "better_lost_items.mixins.json"
+    "salts_lost_items.mixins.json"
   ]
 }

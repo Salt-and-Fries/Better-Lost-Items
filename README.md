@@ -1,12 +1,12 @@
-# Better Lost Items
+# Salt's Lost Items
 
-Better Lost Items turns Minecraft's saddest little moment, watching your gear vanish forever, into a strange and delightful wandering-trader recovery system.
+Salt's Lost Items turns Minecraft's saddest little moment, watching your gear vanish forever, into a strange and delightful wandering-trader recovery system.
 
 Instead of every despawned item simply disappearing into the void of forgotten pixels, this mod tracks lost loot, saves it to the world, and lets wandering traders become mysterious item-recovery merchants.
 
 ## What It Does
 
-Better Lost Items adds two big ideas:
+Salt's Lost Items adds two big ideas:
 
 - Unclaimed despawned items become wandering trader stock.
 - Player death loot can be recovered later through a custom wandering trader tab.
@@ -36,7 +36,7 @@ That means random world drops can reappear in trader markets, while items you pe
 - Makes fetching immersive: the trader walks away, despawns, and returns the next morning with the loot.
 - Spawns a nearby wandering trader after a player respawns if none are close enough.
 - Includes admin commands for testing or managing player death-loot caches.
-- Includes a configuration screen in Forge and NeoForge’s mod list and through the Fabric client command `/betterlostitems`.
+- Includes a configuration screen in Forge and NeoForge’s mod list and through the Fabric client command `/saltslostitems`.
 - Saves config changes live without needing a game restart.
 
 ## Wandering Trader Market
@@ -80,13 +80,13 @@ Both of these systems can be enabled, disabled, and customized.
 
 ## Config
 
-Better Lost Items creates a config file:
+Salt's Lost Items creates a config file:
 
 ```text
-config/better_lost_items.json
+config/salts_lost_items.json
 ```
 
-In Forge or NeoForge, open the mod list and select Better Lost Items to edit the config. In Fabric, run `/betterlostitems` in a world. Changes apply locally. On a dedicated server, configure the server’s own file and use matching settings on clients.
+In Forge or NeoForge, open the mod list and select Salt's Lost Items to edit the config. In Fabric, run `/saltslostitems` in a world. Changes apply locally. On a dedicated server, configure the server’s own file and use matching settings on clients.
 
 Configurable options include:
 
@@ -123,7 +123,7 @@ These are especially useful for testing the recovery UI.
 
 ## Installation
 
-Install the JAR for your exact Minecraft version and loader in the `mods` folder on both the client and server. Fabric also requires Fabric API. Use one Better Lost Items JAR per installation.
+Install the JAR for your exact Minecraft version and loader in the `mods` folder on both the client and server. Fabric also requires Fabric API. Remove the previous JAR before upgrading. Install the same version of Salt's Lost Items on the client and server.
 
 | Minecraft | Java | Fabric Loader | Fabric API | Forge | NeoForge |
 | --- | --- | --- | --- | --- | --- |
@@ -132,7 +132,7 @@ Install the JAR for your exact Minecraft version and loader in the `mods` folder
 | 1.21.11 | 21 | 0.19.2 | 0.141.4+1.21.11 | — | 21.11.42 |
 | 26.1.2 | 25 | 0.19.2 | 0.149.0+26.1.2 | — | 26.1.2.59-beta |
 
-The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `better_lost_items-1.21.1-NeoForge-1.3.jar`.
+The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `salts_lost_items-1.21.1-NeoForge-1.3.jar`.
 
 ## Building from source
 
@@ -162,7 +162,7 @@ The eight installable JARs are collected in `build/mods/`. The build runs `verif
 
 ## Notes
 
-The public market uses `better_lost_items/unclaimed_items.json` inside the world save. Personal caches are in `better_lost_items/players/<uuid>.json`. The mod keeps the original 1.21.1 save paths and keys. Minecraft item serialization varies by game version, so back up the world before changing versions.
+The public market uses `salts_lost_items/unclaimed_items.json` inside the world save. Personal caches are in `salts_lost_items/players/<uuid>.json`. On the first launch after upgrading, the mod copies the previous configuration and lost-item records if the new files and directories are absent. Existing settings and loot under the new name take priority. Minecraft item serialization varies by game version, so back up the world before changing versions.
 
 The mod is designed around server-side authority for storage, trades, recovery, and fetch behavior. Clients mostly handle rendering screens and sending button/scroll requests.
 

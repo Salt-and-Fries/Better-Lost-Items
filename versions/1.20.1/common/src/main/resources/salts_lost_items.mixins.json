@@ -1,0 +1,30 @@
+{
+  "refmap": "salts_lost_items.refmap.json",
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.saltslostitems.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "AbstractContainerMenuAccessor",
+    "AbstractVillagerAccessor",
+    "AbstractVillagerMixin",
+    "ItemEntityMixin",
+    "LivingEntityMixin",
+    "MerchantMenuAccessor",
+    "MerchantMenuMixin",
+    "MerchantOfferMixin",
+    "MobMixin",
+    "PlayerMixin",
+    "ServerLevelMixin",
+    "WanderingTraderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  },
+  "client": [
+    "client.MerchantScreenMixin"
+  ]
+}
