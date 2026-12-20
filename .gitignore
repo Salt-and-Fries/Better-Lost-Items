@@ -51,3 +51,7 @@ local.properties
 
 # Generated archives for sharing are rebuilt from source.
 remappedJars/
+
+.kotlin/
+run-data/
+run-server/

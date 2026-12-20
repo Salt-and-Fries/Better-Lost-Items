@@ -36,7 +36,7 @@ That means random world drops can reappear in trader markets, while items you pe
 - Makes fetching immersive: the trader walks away, despawns, and returns the next morning with the loot.
 - Spawns a nearby wandering trader after a player respawns if none are close enough.
 - Includes admin commands for testing or managing player death-loot caches.
-- Includes a NeoForge mod-list config screen.
+- Includes a configuration screen in Forge and NeoForge’s mod list and through the Fabric client command `/betterlostitems`.
 - Saves config changes live without needing a game restart.
 
 ## Wandering Trader Market
@@ -86,7 +86,7 @@ Better Lost Items creates a config file:
 config/better_lost_items.json
 ```
 
-You can open the config screen from NeoForge's in-game mod list and edit everything live.
+In Forge or NeoForge, open the mod list and select Better Lost Items to edit the config. In Fabric, run `/betterlostitems` in a world. Changes apply locally. On a dedicated server, configure the server’s own file and use matching settings on clients.
 
 Configurable options include:
 
@@ -123,27 +123,46 @@ These are especially useful for testing the recovery UI.
 
 ## Installation
 
-1. Install NeoForge for Minecraft 1.21.1.
-2. Make sure the profile is using Java 21.
-3. Put the Better Lost Items jar into your `mods` folder.
+Install the JAR for your exact Minecraft version and loader in the `mods` folder on both the client and server. Fabric also requires Fabric API. Use one Better Lost Items JAR per installation.
 
-The built jar is created with:
+| Minecraft | Java | Fabric Loader | Fabric API | Forge | NeoForge |
+| --- | --- | --- | --- | --- | --- |
+| 1.20.1 | 17 | 0.16.10 | 0.92.6+1.20.1 | 47.4.0 | — |
+| 1.21.1 | 21 | 0.16.10 | 0.116.1+1.21.1 | — | 21.1.95 |
+| 1.21.11 | 21 | 0.19.2 | 0.141.4+1.21.11 | — | 21.11.42 |
+| 26.1.2 | 25 | 0.19.2 | 0.149.0+26.1.2 | — | 26.1.2.59-beta |
+
+The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `better_lost_items-1.21.1-NeoForge-1.3.jar`.
+
+## Building from source
+
+Install JDK 25 for Gradle and Prism. The wrapper selects a Java 25 daemon, and the individual modules use Gradle toolchains for the versions listed above. Gradle can provision missing toolchains through Foojay. Run these commands from the repository root in PowerShell.
 
 ```powershell
-./gradlew build
+.\gradlew.bat build
 ```
 
-Then use the jar from:
+The eight installable JARs are collected in `build/mods/`. The build runs `verifyModJars` to check the loader metadata, common code, screens, textures and mixins in those archives. To work on one target, use its Gradle path. Its JAR is written to `versions/<minecraft>/<loader>/build/libs/` alongside a separate sources archive.
 
-```text
-build/libs/better-lost-items-1.2.jar
+```powershell
+.\gradlew.bat :1.21.1:neoforge:build
+.\gradlew.bat :1.20.1:forge:runClient
+.\gradlew.bat :26.1.2:fabric:runServer
 ```
 
-Do not use the `-sources.jar` file unless you are a developer.
+### Repository layout
+
+- `settings.gradle.kts` declares the Prism projects. `build.gradle.kts` sets dependency versions, metadata, shared source directories and packaging.
+- `versions/common/src/main/` holds loader-free Java types, translations, textures and the mod icon.
+- `versions/common/src/minecraft/` holds the storage, trading, recovery menu, fetch and network dispatch code compiled against each Minecraft target.
+- `versions/common/src/classic/` covers 1.20.1 and 1.21.1. `modern/` covers 1.21.11 and 26.1.2. `components/` contains the data component and packet codec code used from 1.21.1 onward.
+- `versions/common/src/fabric/` and `versions/common/src/neoforge/` hold the entry points shared by those loaders.
+- `versions/<minecraft>/common/` contains the version-specific screens, API adapters, pack metadata and mixin configuration.
+- `versions/<minecraft>/<loader>/` contains each loader’s metadata, network bindings and remaining platform hooks.
 
 ## Notes
 
-Better Lost Items stores world-specific lost-item data inside the world save folder. That means each world/server keeps its own lost item pools.
+The public market uses `better_lost_items/unclaimed_items.json` inside the world save. Personal caches are in `better_lost_items/players/<uuid>.json`. The mod keeps the original 1.21.1 save paths and keys. Minecraft item serialization varies by game version, so back up the world before changing versions.
 
 The mod is designed around server-side authority for storage, trades, recovery, and fetch behavior. Clients mostly handle rendering screens and sending button/scroll requests.
 

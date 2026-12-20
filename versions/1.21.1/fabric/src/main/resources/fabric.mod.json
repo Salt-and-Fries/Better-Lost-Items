@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${version}",
+  "name": "${mod_name}",
+  "description": "${description}",
+  "license": "${license}",
+  "authors": [
+    "Salt and Fries"
+  ],
+  "entrypoints": {
+    "main": [
+      "org.betterLostItems.better_lost_items.BetterLostItemsFabric"
+    ],
+    "client": [
+      "org.betterLostItems.better_lost_items.client.BetterLostItemsFabricClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=${fabric_loader_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=${java_version}",
+    "fabric-api": "*"
+  },
+  "icon": "assets/better_lost_items/icon.png",
+  "mixins": [
+    "better_lost_items.mixins.json"
+  ]
+}
