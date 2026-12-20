@@ -408,7 +408,7 @@ public final class SaltsLostItemsConfigScreen extends Screen {
     private void refreshValidation() {
         List<String> errors = this.validateFields();
         this.hasValidationError = !errors.isEmpty();
-        this.statusMessage = errors.isEmpty() ? "Ready to save. Changes apply immediately." : errors.get(0);
+        this.statusMessage = errors.isEmpty() ? "Local settings. Servers use their own rules." : errors.get(0);
         if (this.applyButton != null) {
             this.applyButton.active = errors.isEmpty();
         }
@@ -434,6 +434,10 @@ public final class SaltsLostItemsConfigScreen extends Screen {
         this.requireItem(errors, "Void fetch item", this.voidItemField);
         this.requirePotion(errors, "Void potion type", this.voidPotionField);
         this.requireAmount(errors, "Void item amount", this.voidAmountField);
+        if (errors.isEmpty()) {
+            String error = LostItemsConfig.validationError(this.readConfigFromFields());
+            if (error != null) errors.add(error);
+        }
         return errors;
     }
 
@@ -446,8 +450,12 @@ public final class SaltsLostItemsConfigScreen extends Screen {
             return;
         }
 
-        LostItemsConfig.apply(this.readConfigFromFields());
-        this.statusMessage = "Saved. New config values are active now.";
+        if (!LostItemsConfig.apply(this.readConfigFromFields())) {
+            this.hasValidationError = true;
+            this.statusMessage = "Save failed. Check the config and log.";
+            return;
+        }
+        this.statusMessage = "Saved locally. Servers use their own settings.";
         this.hasValidationError = false;
         if (closeAfterSave) {
             this.onClose();

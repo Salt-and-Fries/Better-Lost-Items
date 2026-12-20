@@ -1,7 +1,6 @@
 package org.saltslostitems.client;
 
 import net.minecraft.client.Minecraft;
-import org.saltslostitems.RecoveryScreenPayload;
 import org.saltslostitems.TraderTabStatePayload;
 import org.lwjgl.glfw.GLFW;
 
@@ -83,18 +82,5 @@ public final class LostItemsClientState {
         minecraft.mouseHandler.setIgnoreFirstMove();
         pendingMouseX = Double.NaN;
         pendingMouseY = Double.NaN;
-    }
-
-    /**
-     * Opens or refreshes the legacy recovery screen.
-     */
-    public static void openOrRefreshRecovery(RecoveryScreenPayload payload) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof LostItemsRecoveryScreen recoveryScreen && recoveryScreen.getTraderEntityId() == payload.traderEntityId()) {
-            recoveryScreen.applyState(payload);
-            return;
-        }
-
-        minecraft.setScreen(new LostItemsRecoveryScreen(payload));
     }
 }

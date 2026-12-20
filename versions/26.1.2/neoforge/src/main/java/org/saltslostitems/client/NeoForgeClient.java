@@ -11,7 +11,7 @@ import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlers
 import net.neoforged.neoforge.common.NeoForge;
 import org.saltslostitems.SaltsLostItems;
 import org.saltslostitems.LostItemsNetworking;
-import org.saltslostitems.RecoveryScreenPayload;
+import org.saltslostitems.RecoveryRulesPayload;
 import org.saltslostitems.TraderTabStatePayload;
 
 public final class NeoForgeClient {
@@ -26,7 +26,7 @@ public final class NeoForgeClient {
         LostItemsNetworking.registerClient(ClientPacketDistributor::sendToServer);
         bus.addListener((RegisterClientPayloadHandlersEvent event) -> {
             event.register(TraderTabStatePayload.TYPE, (packet, context) -> LostItemsClientState.apply(packet));
-            event.register(RecoveryScreenPayload.TYPE, (packet, context) -> LostItemsClientState.openOrRefreshRecovery(packet));
+            event.register(RecoveryRulesPayload.TYPE, (packet, context) -> LostItemsNetworking.receiveRules(packet));
         });
     }
 }

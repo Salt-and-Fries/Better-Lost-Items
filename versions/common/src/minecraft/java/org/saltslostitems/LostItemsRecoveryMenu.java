@@ -6,12 +6,12 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -25,7 +25,7 @@ import java.util.List;
  * item-stack contents are mirrored into small visible containers from the larger persistent lists,
  * which keeps the UI finite while the underlying storage can be effectively unbounded.</p>
  */
-public class LostItemsRecoveryMenu extends AbstractContainerMenu {
+public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     public static final int GRID_COLUMNS = 4;
     public static final int GRID_ROWS = 3;
     public static final int GRID_SLOT_COUNT = GRID_COLUMNS * GRID_ROWS;
@@ -42,18 +42,18 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
     public static final int REDEEM_BUTTON_ID = 0;
     public static final int FETCH_BUTTON_ID = 1;
 
-    private static final int DATA_TRADER_ENTITY_ID = 0;
-    private static final int DATA_MARKET_COUNT = 1;
-    private static final int DATA_LOST_COUNT = 2;
-    private static final int DATA_PURCHASED_COUNT = 3;
-    private static final int DATA_LEFT_SCROLL = 4;
-    private static final int DATA_RIGHT_SCROLL = 5;
-    private static final int DATA_TRACKED_CHUNK_COUNT = 6;
-    private static final int DATA_FETCH_ACTIVE = 7;
-    private static final int DATA_BURNED_COUNT = 8;
-    private static final int DATA_FALLEN_COUNT = 9;
-    private static final int DATA_PENDING_FETCH_COUNT = 10;
-    private static final int DATA_COUNT = 11;
+    public static final int MARKET_BUTTON_ID = 2;
+    private static final int DATA_MARKET_COUNT = 0;
+    private static final int DATA_LOST_COUNT = 1;
+    private static final int DATA_PURCHASED_COUNT = 2;
+    private static final int DATA_LEFT_SCROLL = 3;
+    private static final int DATA_RIGHT_SCROLL = 4;
+    private static final int DATA_TRACKED_CHUNK_COUNT = 5;
+    private static final int DATA_FETCH_ACTIVE = 6;
+    private static final int DATA_BURNED_COUNT = 7;
+    private static final int DATA_FALLEN_COUNT = 8;
+    private static final int DATA_PENDING_FETCH_COUNT = 9;
+    private static final int DATA_COUNT = 10;
 
     private static final int LEFT_SLOT_START = 0;
     private static final int LEFT_SLOT_END = LEFT_SLOT_START + GRID_SLOT_COUNT;
@@ -70,7 +70,9 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
     private static final int HOTBAR_SLOT_START = PLAYER_SLOT_END;
     private static final int HOTBAR_SLOT_END = HOTBAR_SLOT_START + 9;
 
-    private static final double TRADER_INTERACTION_RANGE_SQR = 64.0D;
+    private final int traderEntityId;
+    private final RecoveryRules rules;
+    private long revision;
 
     private final SimpleContainer lostPreviewContainer = new SimpleContainer(GRID_SLOT_COUNT);
     private final SimpleContainer purchasedContainer = new SimpleContainer(GRID_SLOT_COUNT);
@@ -79,7 +81,21 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
     private final ContainerData menuData = new SimpleContainerData(DATA_COUNT);
     private final ServerPlayer serverPlayer;
 
-    private List<LostItemEntry> lostEntries = List.of();
+    public RecoveryRules rules() { return rules; }
+
+    // Vanilla only transmits the low 16 bits of each data value on some loaders.
+    private record SplitData(ContainerData values) implements ContainerData {
+        @Override public int getCount() { return values.getCount() * 2; }
+        @Override public int get(int index) {
+            return (values.get(index / 2) >>> (16 * (index % 2))) & 0xffff;
+        }
+        @Override public void set(int index, int value) {
+            int shift = 16 * (index % 2);
+            int retained = values.get(index / 2) & ~(0xffff << shift);
+            values.set(index / 2, retained | ((value & 0xffff) << shift));
+        }
+    }
+
     private List<LostItemEntry> purchasedEntries = List.of();
 
     /**
@@ -96,12 +112,13 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
         super(SaltsLostItems.recoveryMenu(), containerId);
         this.serverPlayer = serverPlayer;
 
-        this.menuData.set(DATA_TRADER_ENTITY_ID, traderEntityId);
+        this.traderEntityId = traderEntityId;
+        this.rules = serverPlayer == null ? LostItemsNetworking.consumeRules() : LostItemsConfig.rules();
         this.menuData.set(DATA_MARKET_COUNT, marketCount);
 
         this.addRecoverySlots();
         this.addPlayerInventorySlots(playerInventory, PLAYER_INV_X, PLAYER_INV_Y);
-        this.addDataSlots(this.menuData);
+        this.addDataSlots(new SplitData(this.menuData));
 
         if (this.serverPlayer != null) {
             this.setTraderTradingPlayer(this.serverPlayer);
@@ -113,7 +130,7 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      * @return entity ID of the trader this menu belongs to
      */
     public int getTraderEntityId() {
-        return this.menuData.get(DATA_TRADER_ENTITY_ID);
+        return this.traderEntityId;
     }
 
     /**
@@ -155,7 +172,7 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      * @return configured flat payment amount for redeeming all lost loot
      */
     public int getRecoveryPrice() {
-        return LostItemsTradeController.getRecoveryPrice();
+        return rules.deathLootPaymentAmount();
     }
 
     /**
@@ -197,7 +214,7 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      * @return whether the fetch button should be enabled
      */
     public boolean canFetch() {
-        return LostItemsConfig.isFetchEnabled()
+        return rules.isFetchEnabled()
                 && !this.isFetchActive()
                 && this.getPendingFetchCount() <= 0
                 && this.hasJourneySupply()
@@ -237,7 +254,7 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      */
     public boolean canRedeem() {
         ItemStack payment = this.paymentContainer.getItem(0);
-        return this.getLostCount() > 0 && LostItemsConfig.isDeathLootPaymentItem(payment) && payment.getCount() >= this.getRecoveryPrice();
+        return this.getLostCount() > 0 && rules.isDeathLootPaymentItem(payment) && payment.getCount() >= this.getRecoveryPrice();
     }
 
     /**
@@ -286,17 +303,30 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      */
     @Override
     public boolean clickMenuButton(Player player, int buttonId) {
-        if (this.serverPlayer == null || player != this.serverPlayer) {
+        if (!ownsSession(player)) {
             return false;
         }
 
+        if (buttonId == MARKET_BUTTON_ID) {
+            LostItemsTradeController.handleOpenMarket(serverPlayer, traderEntityId);
+            return true;
+        }
+
+        LostItemsStorage storage = storage();
+        if (revision != storage.revision(player.getUUID())) {
+            refreshServerState();
+            return false;
+        }
         if (buttonId == REDEEM_BUTTON_ID) {
             if (!this.canRedeem()) {
                 return false;
             }
 
+            if (!storage.redeem(player.getUUID(), revision)) {
+                refreshServerState();
+                return false;
+            }
             this.paymentContainer.removeItem(0, this.getRecoveryPrice());
-            LostItemsStorageManager.get(this.serverPlayer.level().getServer()).movePlayerLostItemsToPurchased(this.serverPlayer.getUUID());
             this.refreshServerState();
             return true;
         }
@@ -308,18 +338,22 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
 
             boolean fetchBurned = this.willFetchBurned();
             boolean fetchFallen = this.willFetchFallen();
-            boolean started = LostItemsTraderJourneyManager.startFetchJourney(this.serverPlayer, this.getTraderEntityId(), fetchBurned, fetchFallen);
+            List<ItemStack> supplies = new ArrayList<>(3);
+            supplies.add(getJourneyInputStack().copyWithCount(rules.journeySupplyAmount()));
+            if (fetchBurned) supplies.add(getBurnedInputStack().copyWithCount(rules.burnedFetchAmount()));
+            if (fetchFallen) supplies.add(getFallenInputStack().copyWithCount(rules.voidFetchAmount()));
+            boolean started = LostItemsTraderJourneyManager.startFetchJourney(serverPlayer, traderEntityId, fetchBurned, fetchFallen, supplies);
             if (!started) {
                 this.refreshServerState();
                 return false;
             }
 
-            this.fetchSupplyContainer.removeItem(FETCH_FOOD_SLOT_INDEX - FETCH_SLOT_START, LostItemsConfig.journeySupplyAmount());
+            this.fetchSupplyContainer.removeItem(FETCH_FOOD_SLOT_INDEX - FETCH_SLOT_START, rules.journeySupplyAmount());
             if (fetchBurned) {
-                this.fetchSupplyContainer.removeItem(FETCH_FIRE_SLOT_INDEX - FETCH_SLOT_START, LostItemsConfig.burnedFetchAmount());
+                this.fetchSupplyContainer.removeItem(FETCH_FIRE_SLOT_INDEX - FETCH_SLOT_START, rules.burnedFetchAmount());
             }
             if (fetchFallen) {
-                this.fetchSupplyContainer.removeItem(FETCH_FALLEN_SLOT_INDEX - FETCH_SLOT_START, LostItemsConfig.voidFetchAmount());
+                this.fetchSupplyContainer.removeItem(FETCH_FALLEN_SLOT_INDEX - FETCH_SLOT_START, rules.voidFetchAmount());
             }
 
             this.refreshServerState();
@@ -334,6 +368,7 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      */
     @Override
     public ItemStack quickMoveStack(Player player, int slotIndex) {
+        if (slotIndex < 0 || slotIndex >= slots.size() || (serverPlayer != null && !ownsSession(player))) return ItemStack.EMPTY;
         Slot slot = this.slots.get(slotIndex);
         if (!slot.hasItem()) {
             return ItemStack.EMPTY;
@@ -362,22 +397,22 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
         }
 
         if (slotIndex >= PLAYER_SLOT_START && slotIndex < HOTBAR_SLOT_END) {
-            if (LostItemsConfig.isDeathLootPaymentItem(slotStack) && this.moveItemStackTo(slotStack, PAYMENT_SLOT_INDEX, PAYMENT_SLOT_INDEX + 1, false)) {
+            if (rules.isDeathLootPaymentItem(slotStack) && this.moveItemStackTo(slotStack, PAYMENT_SLOT_INDEX, PAYMENT_SLOT_INDEX + 1, false)) {
                 this.finishQuickMove(slot, slotStack, original, player);
                 return original;
             }
 
-            if (LostItemsConfig.isJourneySupply(slotStack) && this.moveItemStackTo(slotStack, FETCH_FOOD_SLOT_INDEX, FETCH_FOOD_SLOT_INDEX + 1, false)) {
+            if (rules.isJourneySupply(slotStack) && this.moveItemStackTo(slotStack, FETCH_FOOD_SLOT_INDEX, FETCH_FOOD_SLOT_INDEX + 1, false)) {
                 this.finishQuickMove(slot, slotStack, original, player);
                 return original;
             }
 
-            if (LostItemsConfig.isBurnedFetchSupply(slotStack) && this.moveItemStackTo(slotStack, FETCH_FIRE_SLOT_INDEX, FETCH_FIRE_SLOT_INDEX + 1, false)) {
+            if (rules.isBurnedFetchSupply(slotStack) && this.moveItemStackTo(slotStack, FETCH_FIRE_SLOT_INDEX, FETCH_FIRE_SLOT_INDEX + 1, false)) {
                 this.finishQuickMove(slot, slotStack, original, player);
                 return original;
             }
 
-            if (LostItemsConfig.isVoidFetchSupply(slotStack) && this.moveItemStackTo(slotStack, FETCH_FALLEN_SLOT_INDEX, FETCH_FALLEN_SLOT_INDEX + 1, false)) {
+            if (rules.isVoidFetchSupply(slotStack) && this.moveItemStackTo(slotStack, FETCH_FALLEN_SLOT_INDEX, FETCH_FALLEN_SLOT_INDEX + 1, false)) {
                 this.finishQuickMove(slot, slotStack, original, player);
                 return original;
             }
@@ -411,42 +446,20 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
             this.clearTraderTradingPlayer(serverPlayer);
         }
 
-        ItemStack payment = this.paymentContainer.removeItemNoUpdate(0);
-        if (!payment.isEmpty()) {
-            player.getInventory().placeItemBackInInventory(payment);
-        }
-
-        for (int slot = 0; slot < this.fetchSupplyContainer.getContainerSize(); slot++) {
-            ItemStack supply = this.fetchSupplyContainer.removeItemNoUpdate(slot);
-            if (!supply.isEmpty()) {
-                player.getInventory().placeItemBackInInventory(supply);
-            }
-        }
+        this.clearContainer(player, paymentContainer);
+        this.clearContainer(player, fetchSupplyContainer);
     }
 
-    /**
-     * Keeps the menu valid only while the trader is alive and nearby.
-     *
-     * <p>Calling {@code setTradingPlayer} here keeps the wandering trader focused while the custom
-     * tab is open, matching vanilla trader behavior.</p>
-     */
+    private boolean ownsSession(Player player) {
+        return serverPlayer != null && serverPlayer == player && player.containerMenu == this && stillValid(player);
+    }
+
     @Override
     public boolean stillValid(Player player) {
-        if (player.level().isClientSide()) {
-            return true;
-        }
-
-        Entity entity = player.level().getEntity(this.getTraderEntityId());
-        if (!(entity instanceof LostTraderSession trader) || !trader.saltsLostItems$entity().isAlive()) {
-            return false;
-        }
-
-        if (player.distanceToSqr(trader.saltsLostItems$entity()) > TRADER_INTERACTION_RANGE_SQR) {
-            return false;
-        }
-
-        trader.setTradingPlayer(player);
-        return true;
+        if (player.level().isClientSide()) return true;
+        return player == serverPlayer && rules == LostItemsConfig.rules()
+                && player.level().getEntity(traderEntityId) instanceof LostTraderSession trader
+                && LostItemsTradeController.isCustomer(serverPlayer, trader);
     }
 
     /**
@@ -460,9 +473,9 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
         }
 
         this.addSlot(new PaymentSlot(this.paymentContainer, 0, PAYMENT_SLOT_X, PAYMENT_SLOT_Y));
-        this.addSlot(new JourneySupplySlot(this.fetchSupplyContainer, 0, LostItemsConfig.journeySlotX(), FETCH_SUPPLY_SLOT_Y));
-        this.addSlot(new BurnedFetchSlot(this.fetchSupplyContainer, 1, LostItemsConfig.burnedSlotX(), FETCH_SUPPLY_SLOT_Y));
-        this.addSlot(new VoidFetchSlot(this.fetchSupplyContainer, 2, LostItemsConfig.voidSlotX(), FETCH_SUPPLY_SLOT_Y));
+        this.addSlot(new JourneySupplySlot(this.fetchSupplyContainer, 0, rules.journeySlotX(), FETCH_SUPPLY_SLOT_Y));
+        this.addSlot(new BurnedFetchSlot(this.fetchSupplyContainer, 1, rules.burnedSlotX(), FETCH_SUPPLY_SLOT_Y));
+        this.addSlot(new VoidFetchSlot(this.fetchSupplyContainer, 2, rules.voidSlotX(), FETCH_SUPPLY_SLOT_Y));
 
         for (int slot = 0; slot < GRID_SLOT_COUNT; slot++) {
             int x = RIGHT_GRID_X + (slot % GRID_COLUMNS) * 18;
@@ -501,90 +514,80 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
         }
     }
 
-    /**
-     * Moves a visible retrieved stack directly into the player's inventory.
-     */
-    private boolean quickMovePurchasedStackToInventory(int visibleSlotIndex) {
-        ItemStack visibleStack = this.purchasedContainer.getItem(visibleSlotIndex);
-        if (visibleStack.isEmpty() || this.serverPlayer == null) {
-            return false;
-        }
+    private LostItemsStorage storage() {
+        return LostItemsStorageManager.get(serverPlayer.level().getServer());
+    }
 
-        ItemStack remaining = visibleStack.copy();
-        if (!this.moveItemStackTo(remaining, PLAYER_SLOT_START, HOTBAR_SLOT_END, true)) {
-            return false;
-        }
+    @Override
+    public boolean canTakeItemForPickAll(ItemStack stack, Slot slot) {
+        return slot.container != purchasedContainer && slot.container != lostPreviewContainer
+                && super.canTakeItemForPickAll(stack, slot);
+    }
 
-        int movedAmount = visibleStack.getCount() - remaining.getCount();
-        if (movedAmount <= 0) {
-            return false;
+    // The two grids are copies. Never let vanilla mutate them in-place (including bundle actions).
+    @Override
+    protected boolean handleMirror(int slot, int button, Action action, Player player) {
+        if (slot >= LEFT_SLOT_START && slot < LEFT_SLOT_END) return true;
+        if (slot < CLAIM_SLOT_START || slot >= CLAIM_SLOT_END) return false;
+        int index = slot - CLAIM_SLOT_START;
+        if (!ownsSession(player) || index >= purchasedEntries.size()) return true;
+        ItemStack stack = purchasedEntries.get(index).stack();
+        if (action == Action.QUICK_MOVE) {
+            quickMovePurchasedStackToInventory(index);
+        } else if (action == Action.SWAP && ((button >= 0 && button < 9) || button == 40)) {
+            if (player.getInventory().getItem(button).isEmpty() && claim(index, stack.getCount())) {
+                player.getInventory().setItem(button, stack.copy());
+                refreshServerState();
+            }
+        } else if (action == Action.PICKUP && (button == 0 || button == 1)) {
+            ItemStack cursor = getCarried();
+            if (!cursor.isEmpty() && !GameVersion.sameStack(stack, cursor)) return true;
+            int count = cursor.isEmpty() && button == 1 ? (stack.getCount() + 1) / 2 : stack.getCount();
+            count = Math.min(count, stack.getMaxStackSize() - cursor.getCount());
+            if (claim(index, count)) {
+                setCarried(stack.copyWithCount(cursor.getCount() + count));
+                refreshServerState();
+            }
         }
-
-        this.removePurchasedAmount(visibleSlotIndex, movedAmount);
         return true;
     }
 
-    /**
-     * Removes a clicked stack from persistent retrieved-loot storage.
-     */
-    private ItemStack removePurchasedStack(int visibleSlotIndex, int amount) {
-        if (amount <= 0) {
-            return ItemStack.EMPTY;
+    private boolean claim(int index, int count) {
+        if (count <= 0 || !ownsSession(serverPlayer) || index >= purchasedEntries.size()) return false;
+        LostItemsStorage data = storage();
+        if (data.revision(serverPlayer.getUUID()) != revision
+                || !data.claimPurchased(serverPlayer.getUUID(), purchasedEntries.get(index), count)) {
+            refreshServerState();
+            return false;
         }
-
-        if (this.serverPlayer == null) {
-            return this.purchasedContainer.removeItem(visibleSlotIndex, amount);
-        }
-
-        int purchasedIndex = this.getRightScrollRow() * GRID_COLUMNS + visibleSlotIndex;
-        if (purchasedIndex < 0 || purchasedIndex >= this.purchasedEntries.size()) {
-            return ItemStack.EMPTY;
-        }
-
-        LostItemEntry entry = this.purchasedEntries.get(purchasedIndex);
-        ItemStack source = entry.stack().copy();
-        ItemStack removed = source.split(Math.min(amount, source.getCount()));
-        if (removed.isEmpty()) {
-            return ItemStack.EMPTY;
-        }
-
-        LostItemsStorage storage = LostItemsStorageManager.get(this.serverPlayer.level().getServer());
-        if (source.isEmpty()) {
-            storage.removePlayerPurchasedItem(this.serverPlayer.getUUID(), entry.id());
-        } else {
-            storage.replacePlayerPurchasedItem(this.serverPlayer.getUUID(), entry.id(), source);
-        }
-
-        this.refreshServerState();
-        return removed;
+        return true;
     }
 
-    /**
-     * Removes a partial amount from retrieved-loot storage after shift-click insertion.
-     */
-    private void removePurchasedAmount(int visibleSlotIndex, int amount) {
-        if (this.serverPlayer == null || amount <= 0) {
-            return;
+    /** Stage a partial transfer to real inventory slots and apply it only after a durable debit. */
+    private boolean quickMovePurchasedStackToInventory(int index) {
+        if (serverPlayer == null || index >= purchasedEntries.size()) return false;
+        ItemStack source = purchasedEntries.get(index).stack();
+        int remaining = source.getCount();
+        List<Placement> moves = new ArrayList<>();
+        for (int pass = 0; pass < 2 && remaining > 0; pass++) {
+            for (int i = HOTBAR_SLOT_END - 1; i >= PLAYER_SLOT_START && remaining > 0; i--) {
+                Slot target = slots.get(i);
+                ItemStack current = target.getItem();
+                if (current.isEmpty() != (pass == 1) || !target.mayPlace(source)) continue;
+                if (!current.isEmpty() && !GameVersion.sameStack(current, source)) continue;
+                int moved = Math.min(remaining, target.getMaxStackSize(source) - current.getCount());
+                if (moved <= 0) continue;
+                moves.add(new Placement(target, source.copyWithCount(current.getCount() + moved)));
+                remaining -= moved;
+            }
         }
-
-        int purchasedIndex = this.getRightScrollRow() * GRID_COLUMNS + visibleSlotIndex;
-        if (purchasedIndex < 0 || purchasedIndex >= this.purchasedEntries.size()) {
-            return;
-        }
-
-        LostItemEntry entry = this.purchasedEntries.get(purchasedIndex);
-        ItemStack remaining = entry.stack().copy();
-        remaining.shrink(amount);
-
-        LostItemsStorage storage = LostItemsStorageManager.get(this.serverPlayer.level().getServer());
-        if (remaining.isEmpty()) {
-            storage.removePlayerPurchasedItem(this.serverPlayer.getUUID(), entry.id());
-        } else {
-            storage.replacePlayerPurchasedItem(this.serverPlayer.getUUID(), entry.id(), remaining);
-        }
-
-        this.refreshServerState();
+        if (!claim(index, source.getCount() - remaining)) return false;
+        for (Placement move : moves) move.slot().setByPlayer(move.stack());
+        refreshServerState();
+        return true;
     }
+
+    private record Placement(Slot slot, ItemStack stack) {}
 
     /**
      * Pulls fresh storage state into the visible containers and synced data slots.
@@ -594,25 +597,26 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
             return;
         }
 
-        LostItemsStorage storage = LostItemsStorageManager.get(this.serverPlayer.level().getServer());
-        this.lostEntries = storage.getPlayerLostItems(this.serverPlayer.getUUID());
-        this.purchasedEntries = storage.getPlayerPurchasedItems(this.serverPlayer.getUUID());
-
-        int clampedLeftScroll = Mth.clamp(this.getLeftScrollRow(), 0, maxScrollRow(this.lostEntries.size()));
-        int clampedRightScroll = Mth.clamp(this.getRightScrollRow(), 0, maxScrollRow(this.purchasedEntries.size()));
-        this.menuData.set(DATA_LEFT_SCROLL, clampedLeftScroll);
-        this.menuData.set(DATA_RIGHT_SCROLL, clampedRightScroll);
-        this.menuData.set(DATA_LOST_COUNT, this.lostEntries.size());
-        this.menuData.set(DATA_PURCHASED_COUNT, this.purchasedEntries.size());
+        LostItemsStorage storage = storage();
+        var id = serverPlayer.getUUID();
+        var counts = storage.counts(id);
+        revision = storage.revision(id);
+        int left = Mth.clamp(getLeftScrollRow(), 0, maxScrollRow(counts.lost()));
+        int right = Mth.clamp(getRightScrollRow(), 0, maxScrollRow(counts.purchased()));
+        menuData.set(DATA_LEFT_SCROLL, left);
+        menuData.set(DATA_RIGHT_SCROLL, right);
+        menuData.set(DATA_LOST_COUNT, counts.lost());
+        menuData.set(DATA_PURCHASED_COUNT, counts.purchased());
         this.menuData.set(DATA_MARKET_COUNT, this.resolveMarketCount());
-        this.menuData.set(DATA_TRACKED_CHUNK_COUNT, LostItemsConfig.isFetchEnabled() ? storage.getTrackedDeathChunks(this.serverPlayer.getUUID()).size() : 0);
-        this.menuData.set(DATA_FETCH_ACTIVE, LostItemsConfig.isFetchEnabled() && LostItemsTraderJourneyManager.isFetchJourneyActive(this.serverPlayer.level().getServer(), this.serverPlayer.getUUID()) ? 1 : 0);
-        this.menuData.set(DATA_BURNED_COUNT, LostItemsConfig.isBurnedFetchEnabled() ? storage.getPlayerBurnedItems(this.serverPlayer.getUUID()).size() : 0);
-        this.menuData.set(DATA_FALLEN_COUNT, LostItemsConfig.isVoidFetchEnabled() ? storage.getPlayerFallenItems(this.serverPlayer.getUUID()).size() : 0);
-        this.menuData.set(DATA_PENDING_FETCH_COUNT, LostItemsConfig.isFetchEnabled() ? storage.getPlayerPendingFetchItems(this.serverPlayer.getUUID()).size() : 0);
+        this.menuData.set(DATA_TRACKED_CHUNK_COUNT, rules.isFetchEnabled() ? counts.tracked() : 0);
+        this.menuData.set(DATA_FETCH_ACTIVE, rules.isFetchEnabled() && LostItemsTraderJourneyManager.isFetchJourneyActive(this.serverPlayer.level().getServer(), this.serverPlayer.getUUID()) ? 1 : 0);
+        this.menuData.set(DATA_BURNED_COUNT, rules.isBurnedFetchEnabled() ? counts.burned() : 0);
+        this.menuData.set(DATA_FALLEN_COUNT, rules.isVoidFetchEnabled() ? counts.fallen() : 0);
+        this.menuData.set(DATA_PENDING_FETCH_COUNT, rules.isFetchEnabled() ? counts.pending() : 0);
 
-        this.populateVisibleContainer(this.lostPreviewContainer, this.lostEntries, clampedLeftScroll);
-        this.populateVisibleContainer(this.purchasedContainer, this.purchasedEntries, clampedRightScroll);
+        purchasedEntries = storage.getPlayerPurchasedItems(id, right * GRID_COLUMNS, GRID_SLOT_COUNT);
+        populateVisibleContainer(lostPreviewContainer, storage.getPlayerLostItems(id, left * GRID_COLUMNS, GRID_SLOT_COUNT));
+        populateVisibleContainer(purchasedContainer, purchasedEntries);
         this.broadcastChanges();
     }
 
@@ -645,48 +649,15 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
         }
     }
 
-    /**
-     * Clears trader focus only when the player is not immediately switching tabs.
-     */
     private void clearTraderTradingPlayer(ServerPlayer player) {
-        Entity entity = player.level().getEntity(this.getTraderEntityId());
-        if (entity instanceof LostTraderSession trader
-                && trader.getTradingPlayer() == player
-                && !LostItemsTradeController.isTransitioningToTraderMarket(player)
-                && !this.isPlayerStillUsingTrader(player)) {
+        if (player.level().getEntity(traderEntityId) instanceof LostTraderSession trader && trader.getTradingPlayer() == player) {
             trader.setTradingPlayer(null);
         }
     }
 
-    /**
-     * Checks whether another open menu still belongs to the same trader.
-     */
-    private boolean isPlayerStillUsingTrader(ServerPlayer player) {
-        if (player.containerMenu == this) {
-            return false;
-        }
-
-        if (player.containerMenu instanceof LostItemsRecoveryMenu recoveryMenu) {
-            return recoveryMenu.getTraderEntityId() == this.getTraderEntityId();
-        }
-
-        if (player.containerMenu instanceof net.minecraft.world.inventory.MerchantMenu merchantMenu) {
-            Entity entity = player.level().getEntity(this.getTraderEntityId());
-            return entity instanceof LostTraderSession trader && ((org.saltslostitems.mixin.MerchantMenuAccessor) merchantMenu).saltsLostItems$getTrader() == trader;
-        }
-
-        return false;
-    }
-
-    /**
-     * Mirrors one scrolled page from persistent storage into a fixed-size visible container.
-     */
-    private void populateVisibleContainer(SimpleContainer container, List<LostItemEntry> entries, int scrollRow) {
-        int startIndex = scrollRow * GRID_COLUMNS;
-        for (int slot = 0; slot < GRID_SLOT_COUNT; slot++) {
-            int entryIndex = startIndex + slot;
-            ItemStack stack = entryIndex < entries.size() ? entries.get(entryIndex).stack().copy() : ItemStack.EMPTY;
-            container.setItem(slot, stack);
+    private void populateVisibleContainer(SimpleContainer container, List<LostItemEntry> page) {
+        for (int i = 0; i < GRID_SLOT_COUNT; i++) {
+            container.setItem(i, i < page.size() ? page.get(i).stack().copy() : ItemStack.EMPTY);
         }
     }
 
@@ -702,7 +673,7 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
      */
     private boolean hasJourneySupply() {
         ItemStack food = this.fetchSupplyContainer.getItem(0);
-        return LostItemsConfig.isJourneySupply(food) && food.getCount() >= LostItemsConfig.journeySupplyAmount();
+        return rules.isJourneySupply(food) && food.getCount() >= rules.journeySupplyAmount();
     }
 
     /**
@@ -711,8 +682,8 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
     private boolean willFetchBurned() {
         ItemStack burnedSupply = this.fetchSupplyContainer.getItem(1);
         return this.getBurnedCount() > 0
-                && LostItemsConfig.isBurnedFetchSupply(burnedSupply)
-                && burnedSupply.getCount() >= LostItemsConfig.burnedFetchAmount();
+                && rules.isBurnedFetchSupply(burnedSupply)
+                && burnedSupply.getCount() >= rules.burnedFetchAmount();
     }
 
     /**
@@ -721,8 +692,8 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
     private boolean willFetchFallen() {
         ItemStack pearls = this.fetchSupplyContainer.getItem(2);
         return this.getFallenCount() > 0
-                && LostItemsConfig.isVoidFetchSupply(pearls)
-                && pearls.getCount() >= LostItemsConfig.voidFetchAmount();
+                && rules.isVoidFetchSupply(pearls)
+                && pearls.getCount() >= rules.voidFetchAmount();
     }
 
     /**
@@ -763,84 +734,80 @@ public class LostItemsRecoveryMenu extends AbstractContainerMenu {
         }
 
         @Override
-        public boolean allowModification(Player player) {
-            return true;
-        }
+        public boolean allowModification(Player player) { return false; }
 
         @Override
-        public ItemStack remove(int amount) {
-            return LostItemsRecoveryMenu.this.removePurchasedStack(this.getContainerSlot(), amount);
-        }
+        public ItemStack remove(int amount) { return ItemStack.EMPTY; }
     }
 
     /**
      * Input slot for the configured death-loot payment item.
      */
-    private static class PaymentSlot extends Slot {
+    private class PaymentSlot extends Slot {
         private PaymentSlot(SimpleContainer container, int slot, int x, int y) {
             super(container, slot, x, y);
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return LostItemsConfig.isDeathLootPaymentItem(stack);
+            return rules.isDeathLootPaymentItem(stack);
         }
     }
 
     /**
      * Input slot for the fetch journey supply.
      */
-    private static class JourneySupplySlot extends Slot {
+    private class JourneySupplySlot extends Slot {
         private JourneySupplySlot(SimpleContainer container, int slot, int x, int y) {
             super(container, slot, x, y);
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return LostItemsConfig.isJourneySupply(stack);
+            return rules.isJourneySupply(stack);
         }
 
         @Override
         public boolean isActive() {
-            return LostItemsConfig.isFetchEnabled();
+            return rules.isFetchEnabled();
         }
     }
 
     /**
      * Input slot for optional burned-loot fetch supplies.
      */
-    private static class BurnedFetchSlot extends Slot {
+    private class BurnedFetchSlot extends Slot {
         private BurnedFetchSlot(SimpleContainer container, int slot, int x, int y) {
             super(container, slot, x, y);
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return LostItemsConfig.isBurnedFetchSupply(stack);
+            return rules.isBurnedFetchSupply(stack);
         }
 
         @Override
         public boolean isActive() {
-            return LostItemsConfig.isBurnedFetchEnabled();
+            return rules.isBurnedFetchEnabled();
         }
     }
 
     /**
      * Input slot for optional void/fallen-loot fetch supplies.
      */
-    private static class VoidFetchSlot extends Slot {
+    private class VoidFetchSlot extends Slot {
         private VoidFetchSlot(SimpleContainer container, int slot, int x, int y) {
             super(container, slot, x, y);
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return LostItemsConfig.isVoidFetchSupply(stack);
+            return rules.isVoidFetchSupply(stack);
         }
 
         @Override
         public boolean isActive() {
-            return LostItemsConfig.isVoidFetchEnabled();
+            return rules.isVoidFetchEnabled();
         }
     }
 }

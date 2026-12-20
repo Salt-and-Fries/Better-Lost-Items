@@ -17,4 +17,10 @@ public interface TrackedItemEntity {
      * @param ownerId player UUID that should receive the item if it is lost
      */
     void saltsLostItems$setOwnerId(UUID ownerId);
+
+    long saltsLostItems$getOwnerSince();
+
+    void saltsLostItems$restoreTracking(long since, boolean cosmetic);
+
+    boolean saltsLostItems$isCosmetic();
 }

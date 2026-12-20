@@ -34,6 +34,7 @@ public final class SaltsLostItems {
     public static void tick(MinecraftServer server) {
         LostItemsFetchManager.tick(server);
         LostItemsTraderJourneyManager.tick(server);
+        LostItemsStorageManager.tick(server);
     }
 
     public static void stop(MinecraftServer server) {

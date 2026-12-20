@@ -12,6 +12,17 @@ import net.minecraft.world.item.alchemy.PotionUtils;
 final class ConfigItems {
     private ConfigItems() {}
 
+    static boolean usable(String id) {
+        var key = id == null ? null : ResourceLocation.tryParse(id);
+        return key != null && BuiltInRegistries.ITEM.containsKey(key) && BuiltInRegistries.ITEM.get(key) != Items.AIR;
+    }
+
+    static boolean validPotion(Item item, String id) {
+        if (!isPotionItem(item)) return true;
+        var key = id == null ? null : ResourceLocation.tryParse(id);
+        return key != null && BuiltInRegistries.POTION.containsKey(key);
+    }
+
     static boolean hasFood(ItemStack stack) {
         return stack.isEdible();
     }
@@ -26,7 +37,7 @@ final class ConfigItems {
         }
 
         ResourceLocation identifier = ResourceLocation.tryParse(itemId);
-        if (identifier == null || !BuiltInRegistries.ITEM.containsKey(identifier)) {
+        if (!usable(itemId)) {
             SaltsLostItems.LOGGER.warn("Invalid Salt's Lost Items config item '{}', falling back to {}", itemId, BuiltInRegistries.ITEM.getKey(fallback));
             return fallback;
         }

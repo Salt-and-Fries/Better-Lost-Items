@@ -4,7 +4,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import org.saltslostitems.LostItemsNetworking;
 import org.saltslostitems.LostItemsPacket;
-import org.saltslostitems.RecoveryScreenPayload;
+import org.saltslostitems.RecoveryRulesPayload;
 import org.saltslostitems.TraderTabStatePayload;
 
 final class FabricClientNetworking {
@@ -16,8 +16,8 @@ final class FabricClientNetworking {
             client.execute(() -> {
                 if (packet instanceof TraderTabStatePayload tab) {
                     LostItemsClientState.apply(tab);
-                } else if (packet instanceof RecoveryScreenPayload screen) {
-                    LostItemsClientState.openOrRefreshRecovery(screen);
+                } else if (packet instanceof RecoveryRulesPayload screen) {
+                    LostItemsNetworking.receiveRules(screen);
                 }
             });
         });

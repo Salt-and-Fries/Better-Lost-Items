@@ -25,16 +25,16 @@ That means random world drops can reappear in trader markets, while items you pe
 - Saves despawned player death drops to that player's personal lost-loot cache.
 - Adds a custom wandering trader recovery tab for player death loot.
 - Lets players pay one flat configured cost to move all lost death loot into retrieved loot.
-- Provides a retrieved-loot inventory where players can take items back normally.
+- Lets players pick up retrieved stacks, split them or swap them into an empty hotbar or offhand slot.
 - Supports shift-clicking retrieved loot into the player inventory.
 - Keeps death-loot stacks separate so multiple stacks of the same item are all recoverable.
-- Prevents mobs from picking up player death drops.
+- Protects owned drops during normal mob item pickup.
 - Handles cactus-deleted death loot by sending it directly to recoverable lost loot.
 - Tracks death drops in unloaded chunks and lets traders fetch them later.
 - Supports special hidden burned loot and void/fallen loot pools.
 - Lets players provide extra configured supplies to recover burned or void-lost items.
-- Makes fetching immersive: the trader walks away, despawns, and returns the next morning with the loot.
-- Spawns a nearby wandering trader after a player respawns if none are close enough.
+- Saves paid journeys and delivers collected loot the next morning, with a fallback if daylight stops.
+- Looks for a safe trader spawn after death when world rules allow it and no trader is nearby.
 - Includes admin commands for testing or managing player death-loot caches.
 - Includes a configuration screen in Forge and NeoForge’s mod list and through the Fabric client command `/saltslostitems`.
 - Saves config changes live without needing a game restart.
@@ -45,38 +45,24 @@ When normal, unlabeled items despawn, they are saved into the public unclaimed p
 
 Wandering traders can then offer those items as trades. These are priced based on the item's rough value, including things like rarity, enchantments, durability, custom names, and stack size.
 
-Once a player buys one of these items, it is removed from the public pool. No item duplication shenanigans here. The trader is not a magician, just a very suspicious businessperson.
+Several traders can offer the same stock. The first successful purchase takes the items from the shared pool. The server checks the whole result fits before it charges the player. Click or shift-click to buy. Change stays in the payment slot until you take it or close the menu. Ordinary wandering trader offers keep their own uses and autofill behavior.
 
 ## Death Loot Recovery
 
 When a player dies, the items dropped from that death are tagged as belonging to that player.
 
-If those items despawn, they are saved to that player's personal lost-loot cache. When the player opens the wandering trader recovery tab, they can see:
+If those items despawn, they go to **Lost Loot**. Cactus damage also goes directly to Lost Loot. On 1.20.1, a recoverable shulker box or bundle retains its contents inside the recovered container.
 
-- Lost Loot: items waiting to be purchased back.
-- Retrieved Loot: items already paid for and ready to collect.
-
-The player pays one configured cost to redeem all currently lost death loot at once. By default, this is 10 emeralds.
+Pay the displayed cost once to move all current Lost Loot to **Retrieved Loot**. The default price is 10 emeralds. Click to take a stack, right-click with an empty cursor for half, shift-click to move what fits, or swap into an empty hotbar or offhand slot. Take bundles into your inventory before editing their contents.
 
 ## Fetch Journeys
 
-Sometimes death loot is not gone yet. It is just sitting far away in unloaded chunks, frozen in time like tiny item ghosts.
+Put journey supplies into the recovery menu and press **Fetch**. Extra supplies let you include items lost to fire, lava or the void. The trader walks away while the server checks your tracked death locations in both loaded and unloaded chunks.
 
-The Fetch system lets a wandering trader go retrieve that loot:
-
-1. The player places the required journey supplies in the fetch slots.
-2. The player presses Fetch.
-3. The wandering trader walks away and despawns.
-4. The mod scans tracked death-loot chunks and gathers matching items.
-5. The next Minecraft morning, a wandering trader returns nearby.
-6. The fetched loot becomes available in the player's Lost Loot list.
-
-Optional fetch supplies can also recover:
-
-- Burned Loot: death items destroyed by fire or lava.
-- Void Loot: death items deleted by falling into the void.
-
-Both of these systems can be enabled, disabled, and customized.
+- Paid scans resume when you return after a logout or restart. Drops tagged after the purchase stay for a later trip.
+- After the scan, collected items enter Lost Loot at the next morning or after 24,000 elapsed game ticks from purchase, whichever comes first. A trader can return when a safe location is available. You can collect the items from any wandering trader.
+- If nothing is collected, the exact supplies return to Retrieved Loot. A partial trip delivers what it found. Locations that timed out remain tracked for a later fetch.
+- A recovery trader and up to two llamas can spawn near you after a death or completed trip. The server respects mob and trader spawning rules, checks for safe ground and skips the spawn if a trader is already nearby.
 
 ## Config
 
@@ -86,7 +72,7 @@ Salt's Lost Items creates a config file:
 config/salts_lost_items.json
 ```
 
-In Forge or NeoForge, open the mod list and select Salt's Lost Items to edit the config. In Fabric, run `/saltslostitems` in a world. Changes apply locally. On a dedicated server, configure the server’s own file and use matching settings on clients.
+In Forge or NeoForge, open the mod list and select Salt's Lost Items to edit the config. In Fabric, run `/saltslostitems` in a world. Changes apply locally. For multiplayer, edit the dedicated server’s file and restart the server. Each recovery menu uses the server’s prices, supplies and enabled features. Your client’s settings stay local.
 
 Configurable options include:
 
@@ -101,7 +87,7 @@ Configurable options include:
 - Whether void loot can be recovered.
 - The void-loot fetch item, potion type, and amount.
 
-Changes made through the config screen are saved immediately and take effect without restarting the game.
+A successful screen edit applies immediately. Reopen a recovery menu after changing settings. Costs must fit in one slot for the selected item. The editor rejects invalid settings and reports failed saves. If the JSON cannot be read, the mod uses defaults and preserves the file. Repair it before saving new settings.
 
 ## Commands
 
@@ -115,7 +101,7 @@ Players with cheats/operator permissions can use:
 
 Command behavior:
 
-- `clear` removes all cached death loot for the selected player.
+- `clear` permanently removes the selected player’s cached loot, including pending deliveries and tracked locations. It cancels a paid scan and returns its saved supplies to the player.
 - `add` moves the selected player's current inventory into their death-loot cache.
 - `list` prints the player's cached lost, retrieved, burned, fallen, and pending fetch loot.
 
@@ -132,7 +118,7 @@ Install the JAR for your exact Minecraft version and loader in the `mods` folder
 | 1.21.11 | 21 | 0.19.2 | 0.141.4+1.21.11 | — | 21.11.42 |
 | 26.1.2 | 25 | 0.19.2 | 0.149.0+26.1.2 | — | 26.1.2.59-beta |
 
-The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `salts_lost_items-1.21.1-NeoForge-1.3.jar`.
+The table lists the dependencies used to build the mod. For example, the NeoForge build for Minecraft 1.21.1 is `salts_lost_items-1.21.1-NeoForge-1.3.1.jar`.
 
 ## Building from source
 
@@ -160,11 +146,15 @@ The eight installable JARs are collected in `build/mods/`. The build runs `verif
 - `versions/<minecraft>/common/` contains the version-specific screens, API adapters, pack metadata and mixin configuration.
 - `versions/<minecraft>/<loader>/` contains each loader’s metadata, network bindings and remaining platform hooks.
 
-## Notes
+## Upgrades and backups
 
-The public market uses `salts_lost_items/unclaimed_items.json` inside the world save. Personal caches are in `salts_lost_items/players/<uuid>.json`. On the first launch after upgrading, the mod copies the previous configuration and lost-item records if the new files and directories are absent. Existing settings and loot under the new name take priority. Minecraft item serialization varies by game version, so back up the world before changing versions.
+**Update both the client and server together.** Version 1.3.1 changes the menu messages and save format. Stop the server and back up the whole world, player data and config before updating. Test world upgrades on a copy, especially with modded items. Keep the original backup for a downgrade.
 
-The mod is designed around server-side authority for storage, trades, recovery, and fetch behavior. Clients mostly handle rendering screens and sending button/scroll requests.
+The world’s `salts_lost_items/` directory includes public stock in `unclaimed_items.json`, personal caches under `players/` and the capture journal `captures.jsonl`. Keep these together with the same world and player saves when restoring. A previous snapshot may be available as `.bak`. During upgrades, `.unversioned.bak` or `.v<version>.bak` preserves the earlier file.
+
+The first launch after a rename copies old records and settings when the new paths are absent. Current files take priority. The mod uses Minecraft’s data fixes for older versioned stacks and recognizes legacy `Count` and `tag` records. Unversioned component records are read with the running game’s codec. Missing modded items, newer schemas or damaged records can block a cache. A damaged journal blocks the storage system. Keep the files, check the server log, restore a consistent backup or repair the recorded problem, then restart.
+
+See the [fix list and server check instructions](FIXES.md) for coverage and remaining test limits.
 
 ## Why?
 

@@ -18,7 +18,7 @@ final class NeoForgePlatform {
     static void registerClientbound(PayloadRegistrar registrar) {
         registrar.playToClient(TraderTabStatePayload.TYPE, TraderTabStatePayload.STREAM_CODEC,
                 (packet, context) -> NeoForgeClient.receive(packet));
-        registrar.playToClient(RecoveryScreenPayload.TYPE, RecoveryScreenPayload.STREAM_CODEC,
+        registrar.playToClient(RecoveryRulesPayload.TYPE, RecoveryRulesPayload.STREAM_CODEC,
                 (packet, context) -> NeoForgeClient.receive(packet));
     }
 }

@@ -9,15 +9,12 @@ import net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.saltslostitems.LegacyData;
 import org.saltslostitems.LostItemsTradeController;
 import org.saltslostitems.LostItemsTraderJourneyManager;
-import org.saltslostitems.LostOfferKind;
 import org.saltslostitems.LostTraderSession;
-import org.saltslostitems.mixin.AbstractVillagerAccessor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -38,29 +35,9 @@ import java.util.UUID;
 @Mixin(WanderingTrader.class)
 public abstract class WanderingTraderMixin implements LostTraderSession {
     @Unique
-    private LostOfferKind saltsLostItems$activeTab = LostOfferKind.MARKET;
-    @Unique
     private boolean saltsLostItems$marketSelectionLocked;
     @Unique
     private final List<UUID> saltsLostItems$marketSelectionIds = new ArrayList<>();
-    @Unique
-    private MerchantOffers saltsLostItems$regularOffers = new MerchantOffers();
-
-    /**
-     * @return active Salt's Lost Items tab represented by this trader's offer state
-     */
-    @Override
-    public LostOfferKind saltsLostItems$getActiveTab() {
-        return this.saltsLostItems$activeTab;
-    }
-
-    /**
-     * Records which Salt's Lost Items tab is currently active.
-     */
-    @Override
-    public void saltsLostItems$setActiveTab(LostOfferKind kind) {
-        this.saltsLostItems$activeTab = kind;
-    }
 
     /**
      * @return whether this trader has chosen and locked its market entries
@@ -93,16 +70,6 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
     public void saltsLostItems$setMarketSelectionIds(List<UUID> ids) {
         this.saltsLostItems$marketSelectionIds.clear();
         this.saltsLostItems$marketSelectionIds.addAll(ids);
-    }
-
-    @Override
-    public MerchantOffers saltsLostItems$getRegularOffers() {
-        return this.saltsLostItems$copyOffers(this.saltsLostItems$regularOffers);
-    }
-
-    @Override
-    public void saltsLostItems$setRegularOffers(MerchantOffers offers) {
-        this.saltsLostItems$regularOffers = this.saltsLostItems$copyOffers(offers);
     }
 
     /**
@@ -143,18 +110,10 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
      */
     @Inject(method = "updateTrades", at = @At("TAIL"))
     private void saltsLostItems$lockMarketSelectionOnTradeGeneration(CallbackInfo ci) {
-        this.saltsLostItems$setRegularOffers(((AbstractVillagerAccessor) this).saltsLostItems$getOffers());
         WanderingTrader trader = (WanderingTrader) (Object) this;
         if (!this.saltsLostItems$marketSelectionLocked && trader.level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             LostItemsTradeController.ensureMarketSelectionLocked(this, serverLevel.getServer());
         }
-    }
-
-    @Unique
-    private MerchantOffers saltsLostItems$copyOffers(MerchantOffers offers) {
-        MerchantOffers copy = new MerchantOffers();
-        copy.addAll(offers);
-        return copy;
     }
 
     /**
@@ -162,6 +121,7 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
      */
     @Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
     private void saltsLostItems$saveMarketSelection(ValueOutput tag, CallbackInfo ci) {
+        tag.putBoolean("SaltsLostItemsSeparateOffers", true);
         tag.putBoolean("SaltsLostItemsMarketSelectionLocked", this.saltsLostItems$marketSelectionLocked);
         tag.store("SaltsLostItemsMarketSelectionIds", UUIDUtil.STRING_CODEC.listOf(), this.saltsLostItems$marketSelectionIds);
     }
@@ -178,5 +138,8 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
                 tag.read("SaltsLostItemsMarketSelectionIds", UUIDUtil.STRING_CODEC.listOf())
                         .or(() -> tag.read(LegacyData.MARKET_IDS, UUIDUtil.STRING_CODEC.listOf()))
                         .orElse(List.of()));
+        if (this.saltsLostItems$marketSelectionLocked && !tag.getBooleanOr("SaltsLostItemsSeparateOffers", false)) {
+            LostItemsTradeController.repairLegacyOffers(this);
+        }
     }
 }

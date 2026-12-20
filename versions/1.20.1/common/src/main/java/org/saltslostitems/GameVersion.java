@@ -37,8 +37,8 @@ public final class GameVersion {
         return level.getDayTime();
     }
 
-    static boolean canSpawnTrader(ServerLevel level, BlockPos pos) {
+    static boolean canSpawn(ServerLevel level, BlockPos pos, EntityType<?> type) {
         return net.minecraft.world.level.NaturalSpawner.isSpawnPositionOk(
-                SpawnPlacements.getPlacementType(EntityType.WANDERING_TRADER), level, pos, EntityType.WANDERING_TRADER);
+                SpawnPlacements.getPlacementType(type), level, pos, type);
     }
 }

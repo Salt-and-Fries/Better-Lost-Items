@@ -4,7 +4,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import org.saltslostitems.SaltsLostItems;
 import org.saltslostitems.DeathDropTrackingContext;
 import org.saltslostitems.LostItemsTraderJourneyManager;
 import org.saltslostitems.TrackedItemEntity;
@@ -43,9 +42,7 @@ public abstract class PlayerMixin {
             )
     )
     private void saltsLostItems$startTrackingDeathDrops(DamageSource damageSource, CallbackInfo ci) {
-        ServerPlayer player = (ServerPlayer) (Object) this;
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Starting death-drop tracking for player {} cause={}", player.getUUID(), damageSource.type().msgId());
-        DeathDropTrackingContext.push(player.getUUID());
+        DeathDropTrackingContext.push(((ServerPlayer) (Object) this).getUUID());
     }
 
     @Inject(
@@ -57,8 +54,6 @@ public abstract class PlayerMixin {
             )
     )
     private void saltsLostItems$stopTrackingDeathDrops(DamageSource damageSource, CallbackInfo ci) {
-        ServerPlayer player = (ServerPlayer) (Object) this;
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Stopping death-drop tracking for player {}", player.getUUID());
         DeathDropTrackingContext.pop();
     }
 
@@ -67,7 +62,8 @@ public abstract class PlayerMixin {
      */
     @Inject(method = "restoreFrom", at = @At("TAIL"))
     private void saltsLostItems$ensureRecoveryTraderAfterRespawn(ServerPlayer oldPlayer, boolean alive, CallbackInfo ci) {
-        if (!oldPlayer.isAlive()) {
+        // The original entity is removed even when returning from the End.
+        if (!alive) {
             LostItemsTraderJourneyManager.scheduleRespawnTraderCheck((ServerPlayer) (Object) this);
         }
     }

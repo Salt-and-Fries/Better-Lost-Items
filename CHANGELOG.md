@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1 recovery and market fixes
+
+- Made recovery claims and public sales check the live stack and available space before delivery. Fixed duplicate change, interrupted payments and lost remainders.
+- Separated public offers from normal trader saves and bound tab changes to the active customer.
+- Added versioned snapshots, migration backups, a capture journal and recovery for interrupted paid journeys. Keep the whole world and player data together when restoring.
+- Corrected death-drop tracking, container spills on 1.20.1, mob pickup, fake drops and simultaneous expiry and void removal.
+- Added a return deadline for frozen daylight, refunds for empty journeys and safe spawn checks for traders and llamas.
+- Synced recovery rules per menu and validated costs and save results in the settings screen. Update clients and servers together.
+- Added [dedicated server regression checks](FIXES.md) for all eight builds.
+
 ## 1.3 multi-loader port
 
 - Added Fabric builds for Minecraft 1.20.1, 1.21.1, 1.21.11 and 26.1.2.

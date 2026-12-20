@@ -40,4 +40,9 @@ public record LostItemEntry(UUID id, ItemStack stack) {
     public LostItemEntry copy() {
         return new LostItemEntry(this.id, this.stack.copy());
     }
+
+    /** Consistent with GameVersion.sameStack, independent of count. */
+    static int stackHash(ItemStack stack) {
+        return ItemStack.hashItemAndComponents(stack);
+    }
 }

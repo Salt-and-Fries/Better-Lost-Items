@@ -1,0 +1,48 @@
+package org.saltslostitems;
+
+import com.mojang.authlib.GameProfile;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.TRADER_CLASS;
+import net.minecraft.world.entity.VILLAGER_CLASS;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CLICK_TYPE;
+
+import java.util.UUID;
+
+/** Real inventories and menus without a connected client. */
+final class TestInput {
+    static ServerPlayer player(MinecraftServer server, String name) {
+        var profile = new GameProfile(UUID.randomUUID(), name);
+        var player = new ServerPlayer(server, server.overworld(), profileCLIENT_INFO);
+        var connection = new Connection(PacketFlow.SERVERBOUND);
+        // NeoForge consults channel attributes before sending menu data.
+        new io.netty.channel.embedded.EmbeddedChannel(connection);
+        new ServerGamePacketListenerImpl(server, connection, playerCOOKIE) {
+            @Override public void send(Packet<?> packet) {}
+        };
+        player.setPos(4, 78, 4);
+        return player;
+    }
+
+    static Villager villager(MinecraftServer server) {
+        return new Villager(EntityType.VILLAGER, server.overworld());
+    }
+
+    static WanderingTrader trader(MinecraftServer server, int id) {
+        var trader = new WanderingTrader(EntityType.WANDERING_TRADER, server.overworld());
+        trader.setId(id);
+        trader.setPos(4, 78, 4);
+        ServerChecks.check(server.overworld().addFreshEntity(trader), "add high-ID trader");
+        return trader;
+    }
+
+    static void click(AbstractContainerMenu menu, int slot, int button, String action, ServerPlayer player) {
+        menu.clicked(slot, button, CLICK_TYPE.valueOf(action), player);
+    }
+}

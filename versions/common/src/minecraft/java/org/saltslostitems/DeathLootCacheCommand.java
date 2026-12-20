@@ -57,13 +57,27 @@ public final class DeathLootCacheCommand {
         LostItemsStorage storage = LostItemsStorageManager.get(context.getSource().getServer());
         int totalCleared = 0;
         for (ServerPlayer player : players) {
+            if (!storage.isPlayerDataAvailable(player.getUUID())) {
+                context.getSource().sendFailure(Component.literal("Recovery file unavailable. Check the server log."));
+                continue;
+            }
             int lostCount = storage.getPlayerLostItems(player.getUUID()).size();
             int retrievedCount = storage.getPlayerPurchasedItems(player.getUUID()).size();
             int burnedCount = storage.getPlayerBurnedItems(player.getUUID()).size();
             int fallenCount = storage.getPlayerFallenItems(player.getUUID()).size();
             int pendingFetchCount = storage.getPlayerPendingFetchItems(player.getUUID()).size();
             int trackedChunkCount = storage.getTrackedDeathChunks(player.getUUID()).size();
+            LostItemsFetchManager.cancel(player.getUUID());
+            List<LostItemEntry> supplies = storage.getFetchPlan(player.getUUID()).supplies();
             int clearedCount = storage.clearPlayerRecoveryCache(player.getUUID());
+            if (clearedCount < 0) {
+                context.getSource().sendFailure(Component.literal("Unable to clear recovery data. Check the server log."));
+                continue;
+            }
+            for (LostItemEntry supply : supplies) {
+                player.getInventory().placeItemBackInInventory(supply.stack().copy());
+            }
+            refresh(player);
             totalCleared += clearedCount;
 
             int finalLostCount = lostCount;
@@ -92,9 +106,13 @@ public final class DeathLootCacheCommand {
         LostItemsStorage storage = LostItemsStorageManager.get(context.getSource().getServer());
         int totalAdded = 0;
         for (ServerPlayer player : players) {
+            if (!storage.isPlayerDataAvailable(player.getUUID())) {
+                context.getSource().sendFailure(Component.literal("Recovery file unavailable. Check the server log."));
+                continue;
+            }
             List<ItemStack> inventoryStacks = new ArrayList<>();
             for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-                ItemStack stack = player.getInventory().removeItemNoUpdate(slot);
+                ItemStack stack = player.getInventory().getItem(slot).copy();
                 if (stack.isEmpty()) {
                     continue;
                 }
@@ -103,6 +121,14 @@ public final class DeathLootCacheCommand {
             }
 
             int addedCount = storage.addPlayerLostItems(player.getUUID(), inventoryStacks);
+            if (addedCount < 0) {
+                context.getSource().sendFailure(Component.literal("Unable to save recovery data. Inventory kept."));
+                continue;
+            }
+            for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+                player.getInventory().removeItemNoUpdate(slot);
+            }
+            refresh(player);
             totalAdded += addedCount;
 
             player.getInventory().setChanged();
@@ -117,6 +143,15 @@ public final class DeathLootCacheCommand {
         return totalAdded;
     }
 
+    private static void refresh(ServerPlayer player) {
+        if (player.containerMenu instanceof LostItemsRecoveryMenu menu) {
+            menu.refreshFromServer();
+        } else if (player.containerMenu instanceof net.minecraft.world.inventory.MerchantMenu menu
+                && LostItemsTradeController.getTrader(menu) instanceof LostTraderSession trader) {
+            LostItemsTradeController.sendCurrentTabState(player, trader);
+        }
+    }
+
     /**
      * Prints a compact summary of every recovery bucket for the selected players.
      */
@@ -124,6 +159,10 @@ public final class DeathLootCacheCommand {
         LostItemsStorage storage = LostItemsStorageManager.get(context.getSource().getServer());
         int totalListed = 0;
         for (ServerPlayer player : players) {
+            if (!storage.isPlayerDataAvailable(player.getUUID())) {
+                context.getSource().sendFailure(Component.literal("Recovery file unavailable. Check the server log."));
+                continue;
+            }
             List<LostItemEntry> lostItems = storage.getPlayerLostItems(player.getUUID());
             List<LostItemEntry> retrievedItems = storage.getPlayerPurchasedItems(player.getUUID());
             List<LostItemEntry> burnedItems = storage.getPlayerBurnedItems(player.getUUID());

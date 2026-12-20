@@ -8,15 +8,32 @@ import java.util.function.Consumer;
 /** Dispatch points installed separately on the dedicated server and physical client. */
 public final class LostItemsNetworking {
     private static Consumer<LostItemsPacket> toServer;
-    private static BiConsumer<ServerPlayer, TraderTabStatePayload> toPlayer;
+    private static BiConsumer<ServerPlayer, LostItemsPacket> toPlayer;
+
+    // Handlers run on the client main thread, in the same order as the vanilla menu open.
+    private static RecoveryRules nextMenuRules;
 
     private LostItemsNetworking() {}
+
+    public static void sendRules(ServerPlayer player) {
+        toPlayer.accept(player, new RecoveryRulesPayload(LostItemsConfig.encode()));
+    }
+
+    public static void receiveRules(RecoveryRulesPayload packet) {
+        nextMenuRules = LostItemsConfig.decode(packet.json());
+    }
+
+    static RecoveryRules consumeRules() {
+        RecoveryRules rules = nextMenuRules;
+        nextMenuRules = null;
+        return rules != null ? rules : LostItemsConfig.rules();
+    }
 
     public static void registerClient(Consumer<LostItemsPacket> sender) {
         toServer = sender;
     }
 
-    public static void registerServer(BiConsumer<ServerPlayer, TraderTabStatePayload> sender) {
+    public static void registerServer(BiConsumer<ServerPlayer, LostItemsPacket> sender) {
         toPlayer = sender;
     }
 
@@ -30,19 +47,13 @@ public final class LostItemsNetworking {
 
     public static void handle(ServerPlayer player, LostItemsPacket payload) {
         if (payload instanceof RecoveryScrollPayload scroll) {
-            if (player.containerMenu instanceof LostItemsRecoveryMenu menu && menu.containerId == scroll.containerId()) {
+            if (player.containerMenu instanceof LostItemsRecoveryMenu menu && menu.containerId == scroll.containerId() && menu.stillValid(player)) {
                 menu.setScrollRows(scroll.leftScrollRow(), scroll.rightScrollRow());
             }
         } else if (payload instanceof SwitchTraderTabPayload tab) {
             if (player.containerMenu.containerId == tab.containerId()) {
                 LostItemsTradeController.handleTabSwitch(player, tab.recoveryTab());
             }
-        } else if (payload instanceof OpenTraderMarketPayload market) {
-            LostItemsTradeController.handleOpenMarket(player, market.traderEntityId());
-        } else if (payload instanceof PurchaseRecoveryItemsPayload purchase) {
-            LostItemsTradeController.handlePurchaseRecovery(player, purchase.traderEntityId(), purchase.emeraldOffer());
-        } else if (payload instanceof CollectRecoveryItemPayload collect) {
-            LostItemsTradeController.handleCollectRecoveryItem(player, collect.traderEntityId(), collect.entryId());
         }
     }
 }

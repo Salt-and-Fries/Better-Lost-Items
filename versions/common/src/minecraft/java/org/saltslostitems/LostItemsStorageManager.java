@@ -16,12 +16,18 @@ public final class LostItemsStorageManager {
     }
 
     /**
-     * Creates fresh storage when a server starts.
+     * Clear any earlier storage when a server starts. New instances are lazy
+     * because some loaders fire this before levels and components are ready.
      *
      * @param server active dedicated or integrated Minecraft server
      */
     public static synchronized void onServerStarting(MinecraftServer server) {
-        storage = new LostItemsStorage(server);
+        onServerStopping(server);
+    }
+
+    /** Flush captured item batches after the server has bound world registries. */
+    public static synchronized void tick(MinecraftServer server) {
+        get(server).tick();
     }
 
     /**
@@ -46,6 +52,7 @@ public final class LostItemsStorageManager {
     public static synchronized LostItemsStorage get(MinecraftServer server) {
         if (storage == null) {
             storage = new LostItemsStorage(server);
+            storage.batchPerTick();
         }
 
         return storage;

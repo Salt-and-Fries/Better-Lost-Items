@@ -6,7 +6,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 /**
- * Accessor for replacing a wandering trader's offer list with custom lost-item offers.
+ * Examines legacy trader saves without triggering lazy offer generation.
  */
 @Mixin(AbstractVillager.class)
 public interface AbstractVillagerAccessor {
@@ -17,7 +17,7 @@ public interface AbstractVillagerAccessor {
     MerchantOffers saltsLostItems$getOffers();
 
     /**
-     * Replaces the target villager's trade offers.
+     * Resets a legacy market snapshot so vanilla can generate regular offers.
      */
     @Accessor("offers")
     void saltsLostItems$setOffers(MerchantOffers offers);

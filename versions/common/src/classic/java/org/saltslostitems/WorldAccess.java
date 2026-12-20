@@ -9,13 +9,22 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.npc.WanderingTrader;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.AABB;
 
 import java.util.function.Predicate;
 
 /** Minecraft operations whose names or signatures differ between API generations. */
 public final class WorldAccess {
+    private static final TicketType<ChunkPos> FETCH = TicketType.create(SaltsLostItems.MOD_ID + ":fetch",
+            java.util.Comparator.comparingLong(GameVersion::pack), LostItemsFetchManager.TICKET_TTL);
+
     private WorldAccess() {}
+
+    static boolean traderSpawningEnabled(ServerLevel level) {
+        return level.getGameRules().getBoolean(GameRules.RULE_DO_TRADER_SPAWNING)
+                && level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
+    }
 
     static Predicate<CommandSourceStack> canManageCache() {
         return source -> source.hasPermission(2);
@@ -37,11 +46,11 @@ public final class WorldAccess {
     }
 
     static void loadChunk(ServerLevel level, ChunkPos chunk, int radius) {
-        level.getChunkSource().addRegionTicket(TicketType.FORCED, chunk, radius, chunk);
+        level.getChunkSource().addRegionTicket(FETCH, chunk, radius, chunk);
     }
 
     static void releaseChunk(ServerLevel level, ChunkPos chunk, int radius) {
-        level.getChunkSource().removeRegionTicket(TicketType.FORCED, chunk, radius, chunk);
+        level.getChunkSource().removeRegionTicket(FETCH, chunk, radius, chunk);
     }
 
     public static AABB bounds(ServerLevel level, ChunkPos chunk) {

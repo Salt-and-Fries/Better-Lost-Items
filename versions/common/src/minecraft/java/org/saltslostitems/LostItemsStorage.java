@@ -1,9 +1,5 @@
 package org.saltslostitems;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
@@ -11,766 +7,618 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
+import org.saltslostitems.CaptureJournal.Bucket;
+import org.saltslostitems.CaptureJournal.Capture;
 
 import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /**
- * World-save backed storage for every lost-item pool used by the mod.
- *
- * <p>There are two broad storage families:</p>
- *
- * <p>Unclaimed items live in one server-wide file and are used by the public wandering-trader
- * market. These entries are merged by stack identity so a pile of identical despawned items does
- * not flood trader offers.</p>
- *
- * <p>Player recovery data lives in one file per player. Those lists intentionally preserve stack
- * boundaries because death loot should show every stack the player lost, including multiple full
- * stacks of the same item.</p>
+ * All storage mutations are serialized on the server. Captures commit to the
+ * write-ahead log before their source entities can be discarded. Other changes
+ * publish a new snapshot before reporting success to the caller.
  */
 public final class LostItemsStorage {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final int FLUSH_INTERVAL = 100;
+    private static final int COMPACT_INTERVAL = 1200;
 
-    private final MinecraftServer server;
-    private final Path unclaimedItemsFile;
+    public record Counts(int lost, int purchased, int burned, int fallen, int pending, int tracked) {}
+
+    private static final class PlayerFile {
+        PlayerRecoveryData data = new PlayerRecoveryData();
+        long checkpoint;
+        long revision;
+        boolean unavailable;
+        boolean dirty;
+    }
+
+    private final LongSupplier clock;
+    private final Predicate<UUID> online;
+    private final Path marketFile;
     private final Path playerDirectory;
-    private final List<LostItemEntry> unclaimedItems;
-    private final Map<UUID, PlayerRecoveryData> loadedPlayerItems = new HashMap<>();
+    private final RecoveryFiles files;
+    private final CaptureJournal journal;
+    private final MarketStock market = new MarketStock();
+    private final Map<UUID, PlayerFile> players = new HashMap<>();
+    private long marketCheckpoint;
+    private long revisionCounter;
+    private boolean marketDirty;
+    private boolean marketUnavailable;
+    private boolean incompleteReplay;
+    private boolean journalUnavailable;
+    private int ticks;
 
-    /**
-     * Creates storage rooted in the active world's save directory.
-     *
-     * @param server active Minecraft server
-     */
     public LostItemsStorage(MinecraftServer server) {
-        this.server = server;
-        Path rootDirectory = LegacyData.worldDirectory(server.getWorldPath(LevelResource.ROOT));
-        this.unclaimedItemsFile = rootDirectory.resolve("unclaimed_items.json");
-        this.playerDirectory = rootDirectory.resolve("players");
-        this.unclaimedItems = new ArrayList<>(this.loadEntries(this.unclaimedItemsFile));
+        this(server, server.getWorldPath(LevelResource.ROOT).resolve(SaltsLostItems.MOD_ID));
     }
 
-    /**
-     * Saves all currently loaded data to disk.
-     */
-    public synchronized void saveAll() {
-        this.saveEntries(this.unclaimedItemsFile, this.unclaimedItems);
-        for (Map.Entry<UUID, PlayerRecoveryData> entry : this.loadedPlayerItems.entrySet()) {
-            this.savePlayerEntries(entry.getKey(), entry.getValue());
+    LostItemsStorage(MinecraftServer server, Path root) {
+        this(root, new RecoveryFiles(RegistryOps.create(JsonOps.INSTANCE, server.registryAccess()), server.getFixerUpper()),
+                () -> server.overworld().getGameTime(), id -> server.getPlayerList().getPlayer(id) != null);
+    }
+
+    LostItemsStorage(Path root, RecoveryFiles files, LongSupplier clock, Predicate<UUID> online) {
+        this.clock = clock;
+        this.online = online;
+        this.files = files;
+        marketFile = root.resolve("unclaimed_items.json");
+        playerDirectory = root.resolve("players");
+        journal = new CaptureJournal(files, root.resolve("captures.jsonl"));
+        if (root.endsWith(SaltsLostItems.MOD_ID) && !LegacyData.prepareWorldDirectory(root)) {
+            marketUnavailable = true;
+            journalUnavailable = true;
+            return;
+        }
+        try {
+            var snapshot = files.loadMarket(marketFile);
+            marketCheckpoint = snapshot.checkpoint();
+            snapshot.data().forEach(market::add);
+        } catch (IOException | RuntimeException error) {
+            marketUnavailable = true;
+            reportUnreadable(marketFile, error);
+        }
+        try {
+            journal.replay(this::applyCapture);
+        } catch (IOException | RuntimeException error) {
+            // Checkpoints cannot be trusted until all uncheckpointed records are accounted for.
+            journalUnavailable = true;
+            marketUnavailable = true;
+            players.clear();
+            reportUnreadable(root.resolve("captures.jsonl"), error);
         }
     }
 
-    /**
-     * Adds an unlabeled despawned stack to the public market pool.
-     *
-     * <p>Unclaimed storage merges compatible stacks immediately so trader selections stay varied.</p>
-     *
-     * @param stack stack to copy into storage
-     */
-    public synchronized void addUnclaimed(ItemStack stack) {
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addUnclaimed stack={}", LostItemsDebug.stack(stack));
-        this.mergeEntry(this.unclaimedItems, stack);
-        this.saveEntries(this.unclaimedItemsFile, this.unclaimedItems);
+    private static void reportUnreadable(Path path, Exception error) {
+        SaltsLostItems.LOGGER.error("Preserving unreadable lost-item data at {}. Repair it and restart to enable access.", path, error);
     }
 
-    /**
-     * Adds a normal recoverable death-loot stack for a player.
-     */
-    public synchronized void addPlayerLostItem(UUID playerId, ItemStack stack) {
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addPlayerLostItem player={} stack={}", playerId, LostItemsDebug.stack(stack));
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        this.appendEntry(data.lostItems(), stack);
-        this.savePlayerEntries(playerId, data);
+    private long gameTime() {
+        return clock.getAsLong();
     }
 
-    /**
-     * Adds a death-loot stack destroyed by fire or lava.
-     *
-     * <p>Burned stacks stay hidden until the player starts a fetch journey with the configured
-     * burned-loot supply.</p>
-     */
-    public synchronized void addPlayerBurnedItem(UUID playerId, ItemStack stack) {
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addPlayerBurnedItem player={} stack={}", playerId, LostItemsDebug.stack(stack));
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        this.appendEntry(data.burnedItems(), stack);
-        this.savePlayerEntries(playerId, data);
+    private Path path(UUID player) {
+        return playerDirectory.resolve(player + ".json");
     }
 
-    /**
-     * Adds a death-loot stack deleted by the void.
-     */
-    public synchronized void addPlayerFallenItem(UUID playerId, ItemStack stack) {
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addPlayerFallenItem player={} stack={}", playerId, LostItemsDebug.stack(stack));
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        this.appendEntry(data.fallenItems(), stack);
-        this.savePlayerEntries(playerId, data);
-    }
-
-    /**
-     * Adds several stacks to a player's visible lost-loot list.
-     *
-     * @return number of non-empty stacks copied into storage
-     */
-    public synchronized int addPlayerLostItems(UUID playerId, List<ItemStack> stacks) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        int addedCount = 0;
-        for (ItemStack stack : stacks) {
-            if (stack.isEmpty()) {
-                continue;
+    private PlayerFile playerFile(UUID id) {
+        return players.computeIfAbsent(id, player -> {
+            PlayerFile file = new PlayerFile();
+            file.revision = ++revisionCounter;
+            if (journalUnavailable) {
+                file.unavailable = true;
+                return file;
             }
-
-            SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addPlayerLostItems player={} stack={}", playerId, LostItemsDebug.stack(stack));
-            this.appendEntry(data.lostItems(), stack);
-            addedCount++;
-        }
-
-        if (addedCount > 0) {
-            this.savePlayerEntries(playerId, data);
-        }
-
-        return addedCount;
-    }
-
-    /**
-     * Removes one unclaimed market entry by ID.
-     */
-    public synchronized boolean removeUnclaimed(UUID entryId) {
-        boolean removed = this.unclaimedItems.removeIf(entry -> entry.id().equals(entryId));
-        if (removed) {
-            this.saveEntries(this.unclaimedItemsFile, this.unclaimedItems);
-        }
-        return removed;
-    }
-
-    /**
-     * Removes part or all of an unclaimed market entry after a trade completes.
-     */
-    public synchronized boolean removeUnclaimedAmount(UUID entryId, int amount) {
-        if (amount <= 0) {
-            return false;
-        }
-
-        for (int index = 0; index < this.unclaimedItems.size(); index++) {
-            LostItemEntry entry = this.unclaimedItems.get(index);
-            if (!entry.id().equals(entryId)) {
-                continue;
-            }
-
-            ItemStack remaining = entry.stack().copy();
-            remaining.shrink(amount);
-            if (remaining.isEmpty()) {
-                this.unclaimedItems.remove(index);
-            } else {
-                this.unclaimedItems.set(index, new LostItemEntry(entry.id(), remaining));
-            }
-
-            this.saveEntries(this.unclaimedItemsFile, this.unclaimedItems);
-            return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * Removes one visible lost-loot entry from a player's cache.
-     */
-    public synchronized boolean removePlayerLostItem(UUID playerId, UUID entryId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        boolean removed = data.lostItems().removeIf(entry -> entry.id().equals(entryId));
-        if (removed) {
-            this.savePlayerEntries(playerId, data);
-        }
-        return removed;
-    }
-
-    /**
-     * Removes one retrieved-loot entry after the player takes it from the right grid.
-     */
-    public synchronized boolean removePlayerPurchasedItem(UUID playerId, UUID entryId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        boolean removed = data.purchasedItems().removeIf(entry -> entry.id().equals(entryId));
-        if (removed) {
-            this.savePlayerEntries(playerId, data);
-        }
-        return removed;
-    }
-
-    /**
-     * Moves all visible lost loot into the retrieved-loot pool after payment.
-     */
-    public synchronized boolean movePlayerLostItemsToPurchased(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        if (data.lostItems().isEmpty()) {
-            SaltsLostItems.LOGGER.info("[SLI DEBUG] movePlayerLostItemsToPurchased player={} skipped because lost list is empty", playerId);
-            return false;
-        }
-
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] movePlayerLostItemsToPurchased player={} lostCount={} purchasedCountBefore={}", playerId, data.lostItems().size(), data.purchasedItems().size());
-        data.purchasedItems().addAll(this.copyEntries(data.lostItems()));
-        data.lostItems().clear();
-        this.savePlayerEntries(playerId, data);
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] movePlayerLostItemsToPurchased player={} purchasedCountAfter={}", playerId, data.purchasedItems().size());
-        return true;
-    }
-
-    /**
-     * Immediately exposes burned loot as visible lost loot.
-     *
-     * @return number of entries moved
-     */
-    public synchronized int movePlayerBurnedItemsToLost(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        if (data.burnedItems().isEmpty()) {
-            return 0;
-        }
-
-        int movedCount = data.burnedItems().size();
-        data.lostItems().addAll(this.copyEntries(data.burnedItems()));
-        data.burnedItems().clear();
-        this.savePlayerEntries(playerId, data);
-        return movedCount;
-    }
-
-    /**
-     * Moves burned loot into the delayed fetch-return bucket.
-     */
-    public synchronized int movePlayerBurnedItemsToPendingFetch(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        if (data.burnedItems().isEmpty()) {
-            return 0;
-        }
-
-        int movedCount = data.burnedItems().size();
-        data.pendingFetchItems().addAll(this.copyEntries(data.burnedItems()));
-        data.burnedItems().clear();
-        this.savePlayerEntries(playerId, data);
-        return movedCount;
-    }
-
-    /**
-     * Immediately exposes void/fallen loot as visible lost loot.
-     */
-    public synchronized int movePlayerFallenItemsToLost(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        if (data.fallenItems().isEmpty()) {
-            return 0;
-        }
-
-        int movedCount = data.fallenItems().size();
-        data.lostItems().addAll(this.copyEntries(data.fallenItems()));
-        data.fallenItems().clear();
-        this.savePlayerEntries(playerId, data);
-        return movedCount;
-    }
-
-    /**
-     * Moves void/fallen loot into the delayed fetch-return bucket.
-     */
-    public synchronized int movePlayerFallenItemsToPendingFetch(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        if (data.fallenItems().isEmpty()) {
-            return 0;
-        }
-
-        int movedCount = data.fallenItems().size();
-        data.pendingFetchItems().addAll(this.copyEntries(data.fallenItems()));
-        data.fallenItems().clear();
-        this.savePlayerEntries(playerId, data);
-        return movedCount;
-    }
-
-    /**
-     * Adds one stack collected from an unloaded tracked chunk during a fetch journey.
-     */
-    public synchronized void addPlayerPendingFetchItem(UUID playerId, ItemStack stack) {
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addPlayerPendingFetchItem player={} stack={}", playerId, LostItemsDebug.stack(stack));
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        this.appendEntry(data.pendingFetchItems(), stack);
-        this.savePlayerEntries(playerId, data);
-    }
-
-    /**
-     * Moves all delayed fetch loot into visible lost loot and clears the scheduled return time.
-     */
-    public synchronized int movePlayerPendingFetchItemsToLost(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        int movedCount = data.pendingFetchItems().size();
-        if (movedCount > 0) {
-            data.lostItems().addAll(this.copyEntries(data.pendingFetchItems()));
-            data.pendingFetchItems().clear();
-        }
-
-        PlayerRecoveryData updated = this.withFetchReturnGameTime(data, -1L);
-        this.loadedPlayerItems.put(playerId, updated);
-        this.savePlayerEntries(playerId, updated);
-        return movedCount;
-    }
-
-    /**
-     * @return defensive copies of every unclaimed market entry
-     */
-    public synchronized List<LostItemEntry> getUnclaimedItems() {
-        return this.copyEntries(this.unclaimedItems);
-    }
-
-    /**
-     * @return defensive copies of visible lost loot for one player
-     */
-    public synchronized List<LostItemEntry> getPlayerLostItems(UUID playerId) {
-        return this.copyEntries(this.ensurePlayerEntries(playerId).lostItems());
-    }
-
-    /**
-     * @return defensive copies of retrieved loot for one player
-     */
-    public synchronized List<LostItemEntry> getPlayerPurchasedItems(UUID playerId) {
-        return this.copyEntries(this.ensurePlayerEntries(playerId).purchasedItems());
-    }
-
-    /**
-     * @return defensive copies of hidden burned loot for one player
-     */
-    public synchronized List<LostItemEntry> getPlayerBurnedItems(UUID playerId) {
-        return this.copyEntries(this.ensurePlayerEntries(playerId).burnedItems());
-    }
-
-    /**
-     * @return defensive copies of hidden void/fallen loot for one player
-     */
-    public synchronized List<LostItemEntry> getPlayerFallenItems(UUID playerId) {
-        return this.copyEntries(this.ensurePlayerEntries(playerId).fallenItems());
-    }
-
-    /**
-     * @return defensive copies of delayed fetch-return loot for one player
-     */
-    public synchronized List<LostItemEntry> getPlayerPendingFetchItems(UUID playerId) {
-        return this.copyEntries(this.ensurePlayerEntries(playerId).pendingFetchItems());
-    }
-
-    /**
-     * @return scheduled overworld return time for a fetch journey, or {@code -1}
-     */
-    public synchronized long getFetchReturnGameTime(UUID playerId) {
-        return this.ensurePlayerEntries(playerId).fetchReturnGameTime();
-    }
-
-    /**
-     * Stores when a departing wandering trader should return with fetched loot.
-     */
-    public synchronized void scheduleFetchReturn(UUID playerId, long returnGameTime) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        PlayerRecoveryData updated = this.withFetchReturnGameTime(data, returnGameTime);
-        this.loadedPlayerItems.put(playerId, updated);
-        this.savePlayerEntries(playerId, updated);
-    }
-
-    /**
-     * @return chunks that may still contain unloaded tagged death drops
-     */
-    public synchronized List<TrackedDeathChunk> getTrackedDeathChunks(UUID playerId) {
-        return this.copyTrackedChunks(this.ensurePlayerEntries(playerId).trackedChunks());
-    }
-
-    /**
-     * Records a chunk containing at least one tagged death-drop item entity.
-     *
-     * @return {@code true} when the chunk was newly added
-     */
-    public synchronized boolean addTrackedDeathChunk(UUID playerId, ResourceKey<Level> dimension, int chunkX, int chunkZ) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        TrackedDeathChunk trackedChunk = new TrackedDeathChunk(dimension, chunkX, chunkZ);
-        if (data.trackedChunks().contains(trackedChunk)) {
-            return false;
-        }
-
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] Storage addTrackedDeathChunk player={} dimension={} chunk={},{}", playerId, dimension, chunkX, chunkZ);
-        data.trackedChunks().add(trackedChunk);
-        this.savePlayerEntries(playerId, data);
-        return true;
-    }
-
-    /**
-     * Removes a tracked chunk after it has been scanned or no longer contains owned items.
-     */
-    public synchronized boolean removeTrackedDeathChunk(UUID playerId, TrackedDeathChunk trackedChunk) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        boolean removed = data.trackedChunks().remove(trackedChunk);
-        if (removed) {
-            SaltsLostItems.LOGGER.info(
-                    "[SLI DEBUG] Storage removeTrackedDeathChunk player={} dimension={} chunk={},{}",
-                    playerId,
-                    trackedChunk.dimension(),
-                    trackedChunk.chunkX(),
-                    trackedChunk.chunkZ()
-            );
-            this.savePlayerEntries(playerId, data);
-        }
-        return removed;
-    }
-
-    /**
-     * Returns unclaimed entries in the exact order requested by a trader's locked selection.
-     */
-    public synchronized List<LostItemEntry> getUnclaimedItems(List<UUID> entryIds) {
-        Map<UUID, LostItemEntry> byId = new LinkedHashMap<>();
-        for (LostItemEntry entry : this.unclaimedItems) {
-            byId.put(entry.id(), entry.copy());
-        }
-
-        List<LostItemEntry> orderedEntries = new ArrayList<>();
-        for (UUID entryId : entryIds) {
-            LostItemEntry entry = byId.get(entryId);
-            if (entry != null) {
-                orderedEntries.add(entry.copy());
-            }
-        }
-        return orderedEntries;
-    }
-
-    /**
-     * Finds one unclaimed market entry by ID.
-     */
-    public synchronized Optional<LostItemEntry> getUnclaimedItem(UUID entryId) {
-        return this.findEntry(this.unclaimedItems, entryId);
-    }
-
-    /**
-     * Finds one visible lost-loot entry by ID.
-     */
-    public synchronized Optional<LostItemEntry> getPlayerLostItem(UUID playerId, UUID entryId) {
-        return this.findEntry(this.ensurePlayerEntries(playerId).lostItems(), entryId);
-    }
-
-    /**
-     * Finds one retrieved-loot entry by ID.
-     */
-    public synchronized Optional<LostItemEntry> getPlayerPurchasedItem(UUID playerId, UUID entryId) {
-        return this.findEntry(this.ensurePlayerEntries(playerId).purchasedItems(), entryId);
-    }
-
-    /**
-     * Replaces or removes a retrieved-loot entry after partial pickup.
-     */
-    public synchronized boolean replacePlayerPurchasedItem(UUID playerId, UUID entryId, ItemStack replacement) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        for (int index = 0; index < data.purchasedItems().size(); index++) {
-            LostItemEntry existing = data.purchasedItems().get(index);
-            if (!existing.id().equals(entryId)) {
-                continue;
-            }
-
-            if (replacement.isEmpty()) {
-                data.purchasedItems().remove(index);
-            } else {
-                data.purchasedItems().set(index, new LostItemEntry(existing.id(), replacement.copy()));
-            }
-
-            this.savePlayerEntries(playerId, data);
-            return true;
-        }
-
-        return false;
-    }
-
-    /**
-     * Clears all cached recovery state for a player.
-     *
-     * @return number of item entries removed, excluding tracked chunk markers
-     */
-    public synchronized int clearPlayerRecoveryCache(UUID playerId) {
-        PlayerRecoveryData data = this.ensurePlayerEntries(playerId);
-        int removedCount = data.lostItems().size()
-                + data.purchasedItems().size()
-                + data.burnedItems().size()
-                + data.fallenItems().size()
-                + data.pendingFetchItems().size();
-        if (removedCount <= 0 && data.trackedChunks().isEmpty() && data.fetchReturnGameTime() < 0L) {
-            return 0;
-        }
-
-        data.lostItems().clear();
-        data.purchasedItems().clear();
-        data.burnedItems().clear();
-        data.fallenItems().clear();
-        data.pendingFetchItems().clear();
-        data.trackedChunks().clear();
-        data = this.withFetchReturnGameTime(data, -1L);
-        this.loadedPlayerItems.put(playerId, data);
-        this.savePlayerEntries(playerId, data);
-        return removedCount;
-    }
-
-    private PlayerRecoveryData ensurePlayerEntries(UUID playerId) {
-        return this.loadedPlayerItems.computeIfAbsent(playerId, id -> this.loadPlayerData(this.playerFile(id)));
-    }
-
-    private Path playerFile(UUID playerId) {
-        return this.playerDirectory.resolve(playerId + ".json");
-    }
-
-    private void savePlayerEntries(UUID playerId, PlayerRecoveryData data) {
-        Path file = this.playerFile(playerId);
-        if (data.lostItems().isEmpty()
-                && data.purchasedItems().isEmpty()
-                && data.burnedItems().isEmpty()
-                && data.fallenItems().isEmpty()
-                && data.pendingFetchItems().isEmpty()
-                && data.trackedChunks().isEmpty()) {
             try {
-                Files.deleteIfExists(file);
-            } catch (IOException exception) {
-                SaltsLostItems.LOGGER.error("Failed deleting empty lost-items file {}", file, exception);
+                var snapshot = files.loadPlayer(path(player));
+                PlayerRecoveryData data = snapshot.data();
+                file.checkpoint = snapshot.checkpoint();
+                if (data.returnTime < 0 && !data.pending.isEmpty()) {
+                    // Older interrupted journeys sometimes saved pending loot without a deadline.
+                    data.lost.addAll(data.pending);
+                    data.pending.clear();
+                    file.dirty = true;
+                } else if (data.returnTime >= 0 && data.plan.deadline() < 0) {
+                    data.plan = new FetchPlan(data.tracked, List.of(), gameTime() + FetchPlan.MAX_WAIT_TICKS);
+                    file.dirty = true;
+                }
+                file.data = data;
+            } catch (IOException | RuntimeException error) {
+                file.unavailable = true;
+                reportUnreadable(path(player), error);
+            }
+            return file;
+        });
+    }
+
+    private PlayerRecoveryData data(UUID id) {
+        return playerFile(id).data;
+    }
+
+    public synchronized boolean isPlayerDataAvailable(UUID id) {
+        return !playerFile(id).unavailable;
+    }
+
+    public synchronized long revision(UUID id) {
+        return playerFile(id).revision;
+    }
+
+    /** Flush captures in batches. Never compact past a failed write or unreadable file. */
+    public synchronized void saveAll() {
+        syncCaptures();
+        flush(true);
+    }
+
+    synchronized void batchPerTick() {
+        journal.batchPerTick();
+    }
+
+    private void syncCaptures() {
+        try {
+            journal.sync();
+        } catch (IOException error) {
+            SaltsLostItems.LOGGER.error("Could not flush captured items. Attempting a full snapshot.", error);
+            flush(false);
+        }
+    }
+
+    synchronized void tick() {
+        syncCaptures();
+        if (++ticks % FLUSH_INTERVAL == 0) {
+            boolean compact = ticks == COMPACT_INTERVAL;
+            flush(compact);
+            if (compact) {
+                ticks = 0;
+                players.entrySet().removeIf(entry -> !entry.getValue().dirty && !entry.getValue().unavailable
+                        && !online.test(entry.getKey()));
+            }
+        }
+    }
+
+    private void flush(boolean compact) {
+        if (journalUnavailable) {
+            return;
+        }
+        boolean complete = !incompleteReplay;
+        if (marketDirty) {
+            complete &= saveMarket();
+        }
+        for (var entry : players.entrySet()) {
+            PlayerFile file = entry.getValue();
+            if (file.dirty) {
+                complete &= savePlayer(entry.getKey(), file, file.data);
+            }
+        }
+        if (compact && complete) {
+            try {
+                journal.compact(gameTime());
+            } catch (IOException | RuntimeException error) {
+                SaltsLostItems.LOGGER.error("Cannot compact lost-item journal. Retaining records for replay.", error);
+            }
+        }
+    }
+
+    private boolean saveMarket() {
+        if (marketUnavailable) {
+            return false;
+        }
+        try {
+            files.saveMarket(marketFile, market.snapshot(), marketCheckpoint);
+            marketDirty = false;
+            return true;
+        } catch (IOException | RuntimeException error) {
+            SaltsLostItems.LOGGER.error("Could not commit public market stock to {}", marketFile, error);
+            return false;
+        }
+    }
+
+    private boolean savePlayer(UUID id, PlayerFile file, PlayerRecoveryData next) {
+        if (file.unavailable) {
+            return false;
+        }
+        try {
+            files.savePlayer(path(id), next, file.checkpoint);
+            file.dirty = false;
+            if (next != file.data) {
+                file.data = next;
+                file.revision = ++revisionCounter;
+            }
+            return true;
+        } catch (IOException | RuntimeException error) {
+            SaltsLostItems.LOGGER.error("Could not commit recovery data to {}", path(id), error);
+            return false;
+        }
+    }
+
+    private boolean update(UUID id, Predicate<PlayerRecoveryData> change) {
+        PlayerFile file = playerFile(id);
+        if (file.unavailable) {
+            return false;
+        }
+        PlayerRecoveryData next = file.data.copy();
+        return change.test(next) && savePlayer(id, file, next);
+    }
+
+    public synchronized boolean wasCaptured(UUID entity) {
+        return journal.contains(entity);
+    }
+
+    private boolean capture(UUID player, Bucket bucket, ItemStack stack, UUID entity) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        if (entity == null && player != null) {
+            return update(player, next -> bucket(next, bucket).addAll(split(List.of(stack))));
+        }
+        return record(new Capture(player, bucket, split(List.of(stack)), entity == null ? List.of() : List.of(entity), null, false));
+    }
+
+    private boolean record(Capture capture) {
+        UUID player = capture.player();
+        if (player == null ? marketUnavailable : playerFile(player).unavailable) {
+            return false;
+        }
+        if (capture.entities().stream().anyMatch(journal::contains)) {
+            return false;
+        }
+        long checkpoint = player == null ? marketCheckpoint : playerFile(player).checkpoint;
+        long id;
+        try {
+            id = journal.append(capture, gameTime(), checkpoint);
+        } catch (IOException | RuntimeException error) {
+            SaltsLostItems.LOGGER.error("Could not commit lost-item capture", error);
+            return false;
+        }
+        applyCapture(id, capture);
+        return true;
+    }
+
+    private void applyCapture(long sequence, Capture capture) {
+        if (capture.bucket() == Bucket.MARKET) {
+            if (marketUnavailable) {
+                incompleteReplay = true;
+            } else if (sequence > marketCheckpoint) {
+                capture.entries().forEach(market::add);
+                marketCheckpoint = sequence;
+                marketDirty = true;
             }
             return;
         }
 
-        this.savePlayerData(file, data);
-    }
-
-    private void saveEntries(Path file, List<LostItemEntry> entries) {
-        try {
-            Files.createDirectories(file.getParent());
-            // Unclaimed items are a public market pool, so they are compacted before writing.
-            JsonElement encoded = LostItemEntry.CODEC.listOf()
-                    .encodeStart(this.ops(), this.normalizeMergedEntries(entries))
-                    .resultOrPartial(message -> SaltsLostItems.LOGGER.error("Failed encoding lost-items data for {}: {}", file, message))
-                    .orElse(null);
-            if (encoded == null) {
-                return;
-            }
-
-            try (Writer writer = Files.newBufferedWriter(file)) {
-                GSON.toJson(encoded, writer);
-            }
-        } catch (IOException exception) {
-            SaltsLostItems.LOGGER.error("Failed saving lost-items data to {}", file, exception);
+        PlayerFile file = playerFile(capture.player());
+        if (file.unavailable) {
+            incompleteReplay = true;
+            return;
         }
-    }
-
-    private void savePlayerData(Path file, PlayerRecoveryData data) {
-        try {
-            Files.createDirectories(file.getParent());
-            // Player lists preserve individual stack boundaries for accurate death recovery.
-            PlayerRecoveryData normalized = new PlayerRecoveryData(
-                    this.normalizePreservedEntries(data.lostItems()),
-                    this.normalizePreservedEntries(data.purchasedItems()),
-                    this.normalizePreservedEntries(data.burnedItems()),
-                    this.normalizePreservedEntries(data.fallenItems()),
-                    this.normalizePreservedEntries(data.pendingFetchItems()),
-                    this.normalizeTrackedChunks(data.trackedChunks()),
-                    data.fetchReturnGameTime()
-            );
-            JsonElement encoded = PlayerRecoveryData.CODEC
-                    .encodeStart(this.ops(), normalized)
-                    .resultOrPartial(message -> SaltsLostItems.LOGGER.error("Failed encoding player lost-items data for {}: {}", file, message))
-                    .orElse(null);
-            if (encoded == null) {
-                return;
-            }
-
-            try (Writer writer = Files.newBufferedWriter(file)) {
-                GSON.toJson(encoded, writer);
-            }
-        } catch (IOException exception) {
-            SaltsLostItems.LOGGER.error("Failed saving player lost-items data to {}", file, exception);
+        if (sequence <= file.checkpoint) {
+            return;
         }
+        PlayerRecoveryData data = file.data;
+        if (capture.bucket() == Bucket.FETCH) {
+            var chunks = new ArrayList<>(data.plan.chunks());
+            if (!chunks.remove(capture.chunk())) {
+                throw new IllegalStateException("Missing paid fetch chunk during replay");
+            }
+            data.plan = new FetchPlan(chunks, data.plan.supplies(), data.plan.deadline());
+            if (!capture.keepMarker()) {
+                data.tracked.remove(capture.chunk());
+            }
+        }
+        bucket(data, capture.bucket()).addAll(capture.entries());
+        file.checkpoint = sequence;
+        file.revision = ++revisionCounter;
+        file.dirty = true;
     }
 
-    private List<LostItemEntry> loadEntries(Path file) {
-        if (!Files.exists(file)) {
+    private static List<LostItemEntry> bucket(PlayerRecoveryData data, Bucket bucket) {
+        return switch (bucket) {
+            case LOST -> data.lost;
+            case BURNED -> data.burned;
+            case FALLEN -> data.fallen;
+            case FETCH -> data.pending;
+            case MARKET -> throw new IllegalArgumentException("Not a player bucket");
+        };
+    }
+
+    private static List<LostItemEntry> split(List<ItemStack> stacks) {
+        List<LostItemEntry> result = new ArrayList<>();
+        for (ItemStack stack : stacks) {
+            ItemStack remaining = stack.copy();
+            while (!remaining.isEmpty()) {
+                result.add(new LostItemEntry(UUID.randomUUID(), remaining.split(Math.max(1, remaining.getMaxStackSize()))));
+            }
+        }
+        return result;
+    }
+
+    public synchronized boolean addUnclaimed(ItemStack stack) {
+        return addUnclaimed(stack, null);
+    }
+
+    public synchronized boolean addUnclaimed(ItemStack stack, UUID entity) {
+        return capture(null, Bucket.MARKET, stack, entity);
+    }
+
+    public synchronized boolean addPlayerLostItem(UUID player, ItemStack stack) {
+        return addPlayerLostItem(player, stack, null);
+    }
+
+    public synchronized boolean addPlayerLostItem(UUID player, ItemStack stack, UUID entity) {
+        return capture(player, Bucket.LOST, stack, entity);
+    }
+
+    public synchronized boolean addPlayerBurnedItem(UUID player, ItemStack stack) {
+        return addPlayerBurnedItem(player, stack, null);
+    }
+
+    public synchronized boolean addPlayerBurnedItem(UUID player, ItemStack stack, UUID entity) {
+        return capture(player, Bucket.BURNED, stack, entity);
+    }
+
+    public synchronized boolean addPlayerFallenItem(UUID player, ItemStack stack) {
+        return addPlayerFallenItem(player, stack, null);
+    }
+
+    public synchronized boolean addPlayerFallenItem(UUID player, ItemStack stack, UUID entity) {
+        return capture(player, Bucket.FALLEN, stack, entity);
+    }
+
+    /** Returns -1 on failure so callers can keep the original inventory intact. */
+    public synchronized int addPlayerLostItems(UUID player, List<ItemStack> stacks) {
+        List<LostItemEntry> added = split(stacks);
+        if (added.isEmpty()) {
+            return 0;
+        }
+        return update(player, data -> data.lost.addAll(added)) ? added.size() : -1;
+    }
+
+    public synchronized boolean hasUnclaimedItems() {
+        return !marketUnavailable && !market.isEmpty();
+    }
+
+    public synchronized List<LostItemEntry> selectMarketItems(long seed, int limit) {
+        return marketUnavailable ? List.of() : market.select(seed, limit);
+    }
+
+    public synchronized List<LostItemEntry> getUnclaimedItems() {
+        return marketUnavailable ? List.of() : copy(market.snapshot());
+    }
+
+    public synchronized List<LostItemEntry> getUnclaimedItems(List<UUID> ids) {
+        if (marketUnavailable) {
             return List.of();
         }
-
-        try (Reader reader = Files.newBufferedReader(file)) {
-            JsonElement json = JsonParser.parseReader(reader);
-            Optional<List<LostItemEntry>> decoded = LostItemEntry.CODEC.listOf()
-                    .parse(this.ops(), json)
-                    .resultOrPartial(message -> SaltsLostItems.LOGGER.error("Failed reading lost-items data from {}: {}", file, message));
-            return decoded.map(this::normalizeMergedEntries).orElseGet(List::of);
-        } catch (IOException exception) {
-            SaltsLostItems.LOGGER.error("Failed loading lost-items data from {}", file, exception);
-            return List.of();
+        List<LostItemEntry> result = new ArrayList<>();
+        for (UUID id : new LinkedHashSet<>(ids)) {
+            getUnclaimedItem(id).ifPresent(result::add);
         }
+        return result;
     }
 
-    private PlayerRecoveryData loadPlayerData(Path file) {
-        if (!Files.exists(file)) {
-            return this.emptyPlayerRecoveryData();
+    public synchronized Optional<LostItemEntry> getUnclaimedItem(UUID id) {
+        return marketUnavailable ? Optional.empty() : Optional.ofNullable(market.get(id)).map(LostItemEntry::copy);
+    }
+
+    public synchronized boolean removeUnclaimed(UUID id) {
+        LostItemEntry entry = market.get(id);
+        return entry != null && removeUnclaimedAmount(id, entry.stack().getCount());
+    }
+
+    public synchronized boolean removeUnclaimedAmount(UUID id, int amount) {
+        LostItemEntry entry = market.get(id);
+        if (marketUnavailable || amount <= 0 || entry == null || entry.stack().getCount() < amount) {
+            return false;
         }
-
-        try (Reader reader = Files.newBufferedReader(file)) {
-            JsonElement json = JsonParser.parseReader(reader);
-            Optional<PlayerRecoveryData> decoded = PlayerRecoveryData.CODEC
-                    .parse(this.ops(), json)
-                    .resultOrPartial(message -> SaltsLostItems.LOGGER.error("Failed reading player lost-items data from {}: {}", file, message));
-            if (decoded.isPresent()) {
-                PlayerRecoveryData data = decoded.get().copy();
-                return new PlayerRecoveryData(
-                        new ArrayList<>(this.normalizePreservedEntries(data.lostItems())),
-                        new ArrayList<>(this.normalizePreservedEntries(data.purchasedItems())),
-                        new ArrayList<>(this.normalizePreservedEntries(data.burnedItems())),
-                        new ArrayList<>(this.normalizePreservedEntries(data.fallenItems())),
-                        new ArrayList<>(this.normalizePreservedEntries(data.pendingFetchItems())),
-                        new ArrayList<>(this.normalizeTrackedChunks(data.trackedChunks())),
-                        data.fetchReturnGameTime()
-                );
-            }
-
-            Optional<List<LostItemEntry>> legacy = LostItemEntry.CODEC.listOf()
-                    .parse(this.ops(), json)
-                    .resultOrPartial(message -> SaltsLostItems.LOGGER.error("Failed reading legacy player lost-items data from {}: {}", file, message));
-            // Early builds stored player files as a bare lost-item list. Keep loading those worlds.
-            return legacy
-                    .map(entries -> new PlayerRecoveryData(new ArrayList<>(this.normalizePreservedEntries(entries)), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), -1L))
-                    .orElseGet(this::emptyPlayerRecoveryData);
-        } catch (IOException exception) {
-            SaltsLostItems.LOGGER.error("Failed loading player lost-items data from {}", file, exception);
-            return this.emptyPlayerRecoveryData();
+        ItemStack remaining = entry.stack().copy();
+        remaining.shrink(amount);
+        market.replace(id, remaining);
+        if (saveMarket()) {
+            return true;
         }
+        market.replace(id, entry.stack());
+        return false;
     }
 
-    private RegistryOps<JsonElement> ops() {
-        return RegistryOps.create(JsonOps.INSTANCE, this.server.registryAccess());
+    public synchronized Counts counts(UUID id) {
+        PlayerRecoveryData p = data(id);
+        return new Counts(p.lost.size(), p.purchased.size(), p.burned.size(),
+                p.fallen.size(), p.pending.size(), p.tracked.size());
     }
 
-    private PlayerRecoveryData emptyPlayerRecoveryData() {
-        return new PlayerRecoveryData(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), -1L);
-    }
-
-    private PlayerRecoveryData withFetchReturnGameTime(PlayerRecoveryData data, long fetchReturnGameTime) {
-        return new PlayerRecoveryData(
-                data.lostItems(),
-                data.purchasedItems(),
-                data.burnedItems(),
-                data.fallenItems(),
-                data.pendingFetchItems(),
-                data.trackedChunks(),
-                fetchReturnGameTime
-        );
-    }
-
-    private List<LostItemEntry> copyEntries(List<LostItemEntry> entries) {
+    private static List<LostItemEntry> copy(List<LostItemEntry> entries) {
         return entries.stream().map(LostItemEntry::copy).toList();
     }
 
-    private List<TrackedDeathChunk> copyTrackedChunks(List<TrackedDeathChunk> trackedChunks) {
-        return trackedChunks.stream().map(TrackedDeathChunk::copy).toList();
-    }
-
-    private Optional<LostItemEntry> findEntry(List<LostItemEntry> entries, UUID entryId) {
-        return entries.stream()
-                .filter(entry -> entry.id().equals(entryId))
-                .findFirst()
-                .map(LostItemEntry::copy);
-    }
-
-    private List<LostItemEntry> normalizeMergedEntries(List<LostItemEntry> entries) {
-        List<LostItemEntry> normalized = new ArrayList<>();
-        for (LostItemEntry entry : entries) {
-            if (entry.stack().isEmpty()) {
-                continue;
-            }
-
-            this.mergeEntry(normalized, entry.id(), entry.stack());
+    private static List<LostItemEntry> page(List<LostItemEntry> entries, int start, int size) {
+        if (start < 0 || start >= entries.size() || size <= 0) {
+            return List.of();
         }
-        return this.copyEntries(normalized);
+        return copy(entries.subList(start, start + Math.min(size, entries.size() - start)));
     }
 
-    private List<LostItemEntry> normalizePreservedEntries(List<LostItemEntry> entries) {
-        List<LostItemEntry> normalized = new ArrayList<>();
-        for (LostItemEntry entry : entries) {
-            if (entry.stack().isEmpty()) {
-                continue;
-            }
+    public synchronized List<LostItemEntry> getPlayerLostItems(UUID id) {
+        return copy(data(id).lost);
+    }
 
-            this.appendPreservedEntry(normalized, entry.id(), entry.stack());
+    public synchronized List<LostItemEntry> getPlayerLostItems(UUID id, int offset, int limit) {
+        return page(data(id).lost, offset, limit);
+    }
+
+    public synchronized List<LostItemEntry> getPlayerPurchasedItems(UUID id) {
+        return copy(data(id).purchased);
+    }
+
+    public synchronized List<LostItemEntry> getPlayerPurchasedItems(UUID id, int offset, int limit) {
+        return page(data(id).purchased, offset, limit);
+    }
+
+    public synchronized List<LostItemEntry> getPlayerBurnedItems(UUID id) {
+        return copy(data(id).burned);
+    }
+
+    public synchronized List<LostItemEntry> getPlayerFallenItems(UUID id) {
+        return copy(data(id).fallen);
+    }
+
+    public synchronized List<LostItemEntry> getPlayerPendingFetchItems(UUID id) {
+        return copy(data(id).pending);
+    }
+
+    public synchronized List<TrackedDeathChunk> getTrackedDeathChunks(UUID id) {
+        return List.copyOf(data(id).tracked);
+    }
+
+    public synchronized Optional<LostItemEntry> getPlayerLostItem(UUID id, UUID entryId) {
+        return data(id).lost.stream().filter(item -> item.id().equals(entryId)).findFirst().map(LostItemEntry::copy);
+    }
+
+    public synchronized Optional<LostItemEntry> getPlayerPurchasedItem(UUID id, UUID entryId) {
+        return data(id).purchased.stream().filter(item -> item.id().equals(entryId)).findFirst().map(LostItemEntry::copy);
+    }
+
+    public synchronized boolean removePlayerLostItem(UUID id, UUID entryId) {
+        return update(id, next -> next.lost.removeIf(entry -> entry.id().equals(entryId)));
+    }
+
+    public synchronized boolean removePlayerPurchasedItem(UUID id, UUID entryId) {
+        return update(id, next -> next.purchased.removeIf(entry -> entry.id().equals(entryId)));
+    }
+
+    public synchronized boolean replacePlayerPurchasedItem(UUID id, UUID entryId, ItemStack replacement) {
+        Optional<LostItemEntry> entry = getPlayerPurchasedItem(id, entryId);
+        if (entry.isEmpty() || (!replacement.isEmpty() && !GameVersion.sameStack(entry.get().stack(), replacement))) {
+            return false;
         }
-        return this.copyEntries(normalized);
+        return claimPurchased(id, entry.get(), entry.get().stack().getCount() - replacement.getCount());
     }
 
-    private List<TrackedDeathChunk> normalizeTrackedChunks(List<TrackedDeathChunk> trackedChunks) {
-        return new ArrayList<>(new LinkedHashSet<>(this.copyTrackedChunks(trackedChunks)));
-    }
-
-    private void appendEntry(List<LostItemEntry> entries, ItemStack stack) {
-        if (stack.isEmpty()) {
-            return;
+    /** Compare both identity and exact contents before reducing a displayed claim. */
+    public synchronized boolean claimPurchased(UUID id, LostItemEntry expected, int amount) {
+        if (amount <= 0 || amount > expected.stack().getCount()) {
+            return false;
         }
-
-        this.appendPreservedEntry(entries, UUID.randomUUID(), stack);
-    }
-
-    private void appendPreservedEntry(List<LostItemEntry> entries, UUID fallbackId, ItemStack stack) {
-        ItemStack remaining = stack.copy();
-        boolean usedFallbackId = false;
-        while (!remaining.isEmpty()) {
-            int maxStackSize = Math.max(1, remaining.getMaxStackSize());
-            // Mojang's ItemStack codec rejects counts above vanilla max stack size.
-            ItemStack entryStack = remaining.split(Math.min(maxStackSize, remaining.getCount()));
-            entries.add(new LostItemEntry(usedFallbackId ? UUID.randomUUID() : fallbackId, entryStack));
-            usedFallbackId = true;
-        }
-    }
-
-    private void mergeEntry(List<LostItemEntry> entries, ItemStack stack) {
-        this.mergeEntry(entries, UUID.randomUUID(), stack);
-    }
-
-    private void mergeEntry(List<LostItemEntry> entries, UUID fallbackId, ItemStack stack) {
-        if (stack.isEmpty()) {
-            return;
-        }
-
-        ItemStack remaining = stack.copy();
-        boolean usedFallbackId = false;
-        while (!remaining.isEmpty()) {
-            int maxStackSize = Math.max(1, remaining.getMaxStackSize());
-            ItemStack incoming = remaining.split(Math.min(maxStackSize, remaining.getCount()));
-            UUID entryId = usedFallbackId ? UUID.randomUUID() : fallbackId;
-            usedFallbackId = true;
-            this.mergeSingleStackEntry(entries, entryId, incoming);
-        }
-    }
-
-    private void mergeSingleStackEntry(List<LostItemEntry> entries, UUID fallbackId, ItemStack incoming) {
-        if (incoming.isEmpty()) {
-            return;
-        }
-
-        int maxStackSize = Math.max(1, incoming.getMaxStackSize());
-        if (incoming.isStackable()) {
-            for (int index = 0; index < entries.size(); index++) {
-                LostItemEntry existing = entries.get(index);
-                if (GameVersion.sameStack(existing.stack(), incoming)) {
-                    int availableSpace = maxStackSize - existing.stack().getCount();
-                    if (availableSpace <= 0) {
-                        continue;
-                    }
-
-                    ItemStack mergedStack = existing.stack().copy();
-                    int movedCount = Math.min(availableSpace, incoming.getCount());
-                    mergedStack.grow(movedCount);
-                    entries.set(index, new LostItemEntry(existing.id(), mergedStack));
-                    incoming.shrink(movedCount);
-                    if (incoming.isEmpty()) {
-                        return;
-                    }
+        return update(id, next -> {
+            for (int i = 0; i < next.purchased.size(); ++i) {
+                LostItemEntry entry = next.purchased.get(i);
+                if (!entry.id().equals(expected.id())) {
+                    continue;
                 }
+                ItemStack current = entry.stack();
+                if (!GameVersion.sameStack(current, expected.stack()) || current.getCount() != expected.stack().getCount()) {
+                    return false;
+                }
+                if (amount == current.getCount()) {
+                    next.purchased.remove(i);
+                } else {
+                    next.purchased.set(i, new LostItemEntry(entry.id(), current.copyWithCount(current.getCount() - amount)));
+                }
+                return true;
             }
-        }
+            return false;
+        });
+    }
 
-        entries.add(new LostItemEntry(fallbackId, incoming));
+    public synchronized boolean movePlayerLostItemsToPurchased(UUID id) {
+        return redeem(id, revision(id));
+    }
+
+    public synchronized boolean redeem(UUID id, long revision) {
+        if (revision != revision(id)) {
+            return false;
+        }
+        return update(id, next -> {
+            if (next.lost.isEmpty()) {
+                return false;
+            }
+            next.purchased.addAll(next.lost);
+            next.lost.clear();
+            return true;
+        });
+    }
+
+    /** Returns -1 on failure. An empty snapshot retains the last capture checkpoint. */
+    public synchronized int clearPlayerRecoveryCache(UUID id) {
+        PlayerFile file = playerFile(id);
+        int removed = file.data.totalStacks();
+        return savePlayer(id, file, new PlayerRecoveryData()) ? removed : -1;
+    }
+
+    public synchronized boolean addTrackedDeathChunk(UUID id, ResourceKey<Level> dimension, int x, int z) {
+        TrackedDeathChunk chunk = new TrackedDeathChunk(dimension, x, z);
+        if (data(id).tracked.contains(chunk)) {
+            return false;
+        }
+        return update(id, next -> next.tracked.add(chunk));
+    }
+
+    public synchronized boolean removeTrackedDeathChunk(UUID id, TrackedDeathChunk chunk) {
+        return update(id, next -> next.tracked.remove(chunk));
+    }
+
+    public synchronized long getFetchReturnGameTime(UUID id) {
+        return data(id).returnTime;
+    }
+
+    public synchronized FetchPlan getFetchPlan(UUID id) {
+        return data(id).plan.copy();
+    }
+
+    /** Commit the paid queue, hidden items, supplies and both deadlines together. */
+    public synchronized boolean beginFetch(UUID id, boolean burned, boolean fallen, long nextMorning, FetchPlan plan) {
+        return update(id, next -> {
+            if (next.returnTime >= 0 || !next.pending.isEmpty() || nextMorning < 0 || plan.deadline() < 0
+                    || !next.tracked.containsAll(plan.chunks())) {
+                return false;
+            }
+            if (burned) {
+                next.pending.addAll(next.burned);
+                next.burned.clear();
+            }
+            if (fallen) {
+                next.pending.addAll(next.fallen);
+                next.fallen.clear();
+            }
+            if (next.pending.isEmpty() && plan.chunks().isEmpty()) {
+                return false;
+            }
+            next.returnTime = nextMorning;
+            next.plan = plan.copy();
+            return true;
+        });
+    }
+
+    /** Capture every stack and advance the scan in the same durable record. */
+    public synchronized boolean completeFetchChunk(UUID id, TrackedDeathChunk chunk, List<ItemStack> items,
+                                                   List<UUID> entities, boolean keepMarker) {
+        PlayerRecoveryData data = data(id);
+        if (data.returnTime < 0 || !data.plan.chunks().contains(chunk) || items.size() != entities.size()
+                || new LinkedHashSet<>(entities).size() != entities.size() || items.stream().anyMatch(ItemStack::isEmpty)) {
+            return false;
+        }
+        return record(new Capture(id, Bucket.FETCH, split(items), List.copyOf(entities), chunk, keepMarker));
+    }
+
+    public synchronized boolean finishFetch(UUID id, boolean refund) {
+        return update(id, next -> {
+            if (next.returnTime < 0) {
+                return false;
+            }
+            next.lost.addAll(next.pending);
+            next.pending.clear();
+            if (refund) {
+                next.purchased.addAll(next.plan.supplies());
+            }
+            next.returnTime = -1L;
+            next.plan = FetchPlan.EMPTY;
+            return true;
+        });
     }
 }

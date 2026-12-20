@@ -3,9 +3,7 @@ package org.saltslostitems.mixin;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
-import org.saltslostitems.SaltsLostItems;
 import org.saltslostitems.DeathDropTrackingContext;
-import org.saltslostitems.LostItemsDebug;
 import org.saltslostitems.TrackedItemEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -33,11 +31,5 @@ public abstract class ServerLevelMixin {
         }
 
         ((TrackedItemEntity) itemEntity).saltsLostItems$setOwnerId(trackedPlayerId);
-        SaltsLostItems.LOGGER.info(
-                "[SLI DEBUG] ServerLevel.addFreshEntity tagged death drop entityId={} owner={} stack={}",
-                itemEntity.getId(),
-                trackedPlayerId,
-                LostItemsDebug.stack(itemEntity.getItem())
-        );
     }
 }

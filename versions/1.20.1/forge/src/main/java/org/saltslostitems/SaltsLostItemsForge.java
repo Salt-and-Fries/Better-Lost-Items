@@ -21,7 +21,7 @@ import org.saltslostitems.client.ForgeClient;
 
 @Mod(SaltsLostItems.MOD_ID)
 public final class SaltsLostItemsForge {
-    private static final String PROTOCOL = "1";
+    private static final String PROTOCOL = "2";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(GameVersion.id("recovery"),
             () -> PROTOCOL, PROTOCOL::equals, PROTOCOL::equals);
 

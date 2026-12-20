@@ -37,8 +37,7 @@ public final class GameVersion {
         return level.getOverworldClockTime();
     }
 
-    static boolean canSpawnTrader(ServerLevel level, BlockPos pos) {
-        return SpawnPlacements.getPlacementType(EntityType.WANDERING_TRADER)
-                .isSpawnPositionOk(level, pos, EntityType.WANDERING_TRADER);
+    static boolean canSpawn(ServerLevel level, BlockPos pos, EntityType<?> type) {
+        return SpawnPlacements.isSpawnPositionOk(type, level, pos);
     }
 }

@@ -5,24 +5,16 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.inventory.MerchantContainer;
 import net.minecraft.world.inventory.MerchantMenu;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.Merchant;
 import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.item.trading.MerchantOffers;
-import org.saltslostitems.LostItemsNetworking;
 import org.saltslostitems.mixin.AbstractVillagerAccessor;
 import org.saltslostitems.mixin.MerchantMenuAccessor;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
-import java.util.Random;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Server-side coordinator for all wandering-trader interactions added by this mod.
@@ -34,357 +26,132 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class LostItemsTradeController {
     private static final int MARKET_LIMIT = 8;
     private static final double TRADER_INTERACTION_RANGE_SQR = 64.0D;
-    private static final Set<UUID> MARKET_TRANSITIONS = ConcurrentHashMap.newKeySet();
 
     private LostItemsTradeController() {
     }
 
-    /**
-     * @return flat configured price for transferring all lost death loot into retrieved loot
-     */
-    public static int getRecoveryPrice() {
-        return LostItemsConfig.deathLootPaymentAmount();
+    /** A custom market keeps a private offer list while the entity continues to own its vanilla trades. */
+    public static Merchant getTrader(MerchantMenu menu) {
+        return menu instanceof MarketMenu market ? market.trader() : ((MerchantMenuAccessor) menu).saltsLostItems$getTrader();
     }
 
-    /**
-     * @return whether the player is currently switching from the recovery menu back to merchant UI
-     */
-    public static boolean isTransitioningToTraderMarket(ServerPlayer player) {
-        return MARKET_TRANSITIONS.contains(player.getUUID());
+    private static boolean inRange(ServerPlayer player, LostTraderSession trader) {
+        Entity entity = trader.saltsLostItems$entity();
+        return player.isAlive() && !player.isSpectator() && entity.isAlive() && entity.level() == player.level()
+                && player.distanceToSqr(entity) <= TRADER_INTERACTION_RANGE_SQR
+                && !LostItemsTraderJourneyManager.isDeparting(entity);
     }
 
-    /**
-     * Opens the trader's best available Salt's Lost Items screen.
-     *
-     * <p>The public market is preferred when this trader has offers. If not, the player still gets
-     * the recovery tab so they can redeem, retrieve, or fetch death loot.</p>
-     *
-     * @return {@code true} when vanilla interaction should be considered handled
-     */
+    static boolean isCustomer(ServerPlayer player, LostTraderSession trader) {
+        return trader.getTradingPlayer() == player && inRange(player, trader);
+    }
+
     public static boolean openPreferredScreen(LostTraderSession trader, ServerPlayer player) {
+        if (!inRange(player, trader) || trader.getTradingPlayer() != null) {
+            return false;
+        }
+
         LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        boolean marketEnabled = LostItemsConfig.isIdleDroppedItemsLootTableEnabled();
-        List<LostItemEntry> marketEntries = marketEnabled ? getLockedMarketEntries(trader, storage) : List.of();
-        int recoveryCount = getRecoveryTabCount(storage, player.getUUID());
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] openPreferredScreen trader={} player={} marketCount={} recoveryCount={} lockedSelection={}",
-                trader.saltsLostItems$entity().getUUID(), LostItemsDebug.player(player), marketEntries.size(), recoveryCount, trader.saltsLostItems$hasLockedMarketSelection());
-        if (!marketEnabled) {
-            openRegularMarketScreen(player, trader, recoveryCount);
-            return true;
+        List<LostItemEntry> entries = getLockedMarketEntries(trader, storage);
+        if (entries.isEmpty() && LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) {
+            openRecoveryScreen(player, trader, 0);
+        } else {
+            openMarket(player, trader, entries);
         }
-
-        if (!marketEntries.isEmpty()) {
-            openMarketScreen(player, trader, marketEntries, recoveryCount);
-            return true;
-        }
-
-        openRecoveryScreen(player, trader, marketEntries.size());
         return true;
     }
 
-    /**
-     * Sends tab counts for the currently open merchant menu.
-     */
+    /** Refresh tab badges only for the menu that still owns this trader. */
     public static void sendCurrentTabState(ServerPlayer player, LostTraderSession trader) {
-        if (!(player.containerMenu instanceof MerchantMenu menu)) {
+        if (!(player.containerMenu instanceof MerchantMenu menu) || getTrader(menu) != trader || !isCustomer(player, trader)) {
             return;
         }
-
-        if (!(((MerchantMenuAccessor) menu).saltsLostItems$getTrader() == trader)) {
-            return;
-        }
-
         LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        List<LostItemEntry> marketEntries = getLockedMarketEntries(trader, storage);
+        int offers = menu instanceof MarketMenu market ? market.availableOffers() : 0;
         LostItemsNetworking.sendToPlayer(player, new TraderTabStatePayload(
-                menu.containerId,
-                false,
-                marketEntries.size(),
-                getRecoveryTabCount(storage, player.getUUID())
-        ));
+                menu.containerId, false, offers, getRecoveryTabCount(storage, player.getUUID())));
     }
 
-    /**
-     * Handles the client pressing the recovery tab on the vanilla merchant screen.
-     */
     public static void handleTabSwitch(ServerPlayer player, boolean recoveryTab) {
-        if (!recoveryTab) {
+        if (!recoveryTab || !(player.containerMenu instanceof MerchantMenu menu)
+                || !(getTrader(menu) instanceof LostTraderSession trader)
+                || !isCustomer(player, trader) || !menu.stillValid(player)) {
             return;
         }
-
-        if (!(player.containerMenu instanceof MerchantMenu menu)) {
-            return;
-        }
-
-        if (!(((MerchantMenuAccessor) menu).saltsLostItems$getTrader() instanceof LostTraderSession trader)) {
-            return;
-        }
-
         player.closeContainer();
-        openRecoveryScreen(player, trader, getLockedMarketEntries(trader, LostItemsStorageManager.get(player.level().getServer())).size());
+        openRecoveryScreen(player, trader, getMarketCount(trader, player.level().getServer()));
     }
 
-    /**
-     * Handles the client pressing the market tab from the recovery menu.
-     */
     public static void handleOpenMarket(ServerPlayer player, int traderEntityId) {
-        LostTraderSession trader = getAccessibleTrader(player, traderEntityId);
-        if (trader == null) {
+        if (!(player.containerMenu instanceof LostItemsRecoveryMenu menu)
+                || menu.getTraderEntityId() != traderEntityId
+                || !(player.level().getEntity(traderEntityId) instanceof LostTraderSession trader)
+                || !isCustomer(player, trader) || !menu.stillValid(player)) {
             return;
         }
-
-        LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        int recoveryCount = getRecoveryTabCount(storage, player.getUUID());
-        MARKET_TRANSITIONS.add(player.getUUID());
-        player.level().getServer().execute(() -> MARKET_TRANSITIONS.remove(player.getUUID()));
-        if (!LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) {
-            openRegularMarketScreen(player, trader, recoveryCount);
-            return;
-        }
-
-        List<LostItemEntry> marketEntries = getLockedMarketEntries(trader, storage);
-        if (marketEntries.isEmpty()) {
-            openRegularMarketScreen(player, trader, recoveryCount);
-            return;
-        }
-
-        openMarketScreen(player, trader, marketEntries, recoveryCount);
+        // Closing the old menu clears its customer synchronously. Assign the new customer afterwards.
+        player.closeContainer();
+        openMarket(player, trader, getLockedMarketEntries(trader, LostItemsStorageManager.get(player.level().getServer())));
     }
 
-    /**
-     * Legacy packet handler for the older non-container recovery screen.
-     *
-     * <p>The current UI pays through a real slot in {@link LostItemsRecoveryMenu}; this method is
-     * retained so old client payloads fail safely instead of doing nothing mysterious.</p>
-     */
-    public static void handlePurchaseRecovery(ServerPlayer player, int traderEntityId, int emeraldOffer) {
-        LostTraderSession trader = getAccessibleTrader(player, traderEntityId);
-        if (trader == null || emeraldOffer != getRecoveryPrice()) {
+    private static void openMarket(ServerPlayer player, LostTraderSession trader, List<LostItemEntry> entries) {
+        if (!inRange(player, trader) || trader.getTradingPlayer() != null) {
             return;
         }
-
-        LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        if (storage.getPlayerLostItems(player.getUUID()).isEmpty()) {
-            openRecoveryScreen(player, trader, getLockedMarketEntries(trader, storage).size());
-            return;
-        }
-
-        if (!removeRecoveryPayment(player, getRecoveryPrice())) {
-            openRecoveryScreen(player, trader, getLockedMarketEntries(trader, storage).size());
-            return;
-        }
-
-        storage.movePlayerLostItemsToPurchased(player.getUUID());
-        openRecoveryScreen(player, trader, getLockedMarketEntries(trader, storage).size());
-    }
-
-    /**
-     * Legacy packet handler for collecting one retrieved item from the older custom screen.
-     */
-    public static void handleCollectRecoveryItem(ServerPlayer player, int traderEntityId, UUID entryId) {
-        LostTraderSession trader = getAccessibleTrader(player, traderEntityId);
-        if (trader == null) {
-            return;
-        }
-
-        LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        Optional<LostItemEntry> entry = storage.getPlayerPurchasedItem(player.getUUID(), entryId);
-        if (entry.isEmpty()) {
-            openRecoveryScreen(player, trader, getLockedMarketEntries(trader, storage).size());
-            return;
-        }
-
-        ItemStack remaining = entry.get().stack().copy();
-        player.getInventory().add(remaining);
-        if (remaining.isEmpty()) {
-            storage.removePlayerPurchasedItem(player.getUUID(), entryId);
+        trader.setTradingPlayer(player);
+        Component name = trader.saltsLostItems$entity().getDisplayName();
+        if (entries.isEmpty()) {
+            trader.openTradingScreen(player, name, 1);
         } else {
-            storage.replacePlayerPurchasedItem(player.getUUID(), entryId, remaining);
+            player.openMenu(new SimpleMenuProvider(
+                    (id, inventory, ignored) -> new LostMarketMenu(id, inventory, player, trader, entries), name));
         }
 
-        openRecoveryScreen(player, trader, getLockedMarketEntries(trader, storage).size());
-    }
-
-    /**
-     * Called after a wandering-trader trade completes.
-     *
-     * <p>Only custom market offers carry {@link LostOfferData}. When one is purchased, the matching
-     * storage entry is reduced by the result stack count and the trader's locked selection is
-     * updated so the same item is not offered again.</p>
-     */
-    public static void handleCompletedTrade(Merchant villager, MerchantOffer offer) {
-        if (!(villager instanceof LostTraderSession trader)) {
-            return;
-        }
-
-        LostOfferData offerData = ((LostOfferTracking) offer).saltsLostItems$getOfferData();
-        if (offerData == null || offerData.kind() != LostOfferKind.MARKET) {
-            return;
-        }
-
-        if (!(villager.getTradingPlayer() instanceof ServerPlayer player)) {
-            return;
-        }
-
-        SaltsLostItems.LOGGER.info(
-                "[SLI DEBUG] handleCompletedTrade trader={} player={} offerKind={} entryId={} offerCostA={} offerCostB={} result={} emeraldsAfterTrade={}",
-                trader.saltsLostItems$entity().getUUID(),
-                LostItemsDebug.player(player),
-                offerData.kind(),
-                offerData.entryId(),
-                LostItemsDebug.stack(offer.getCostA()),
-                LostItemsDebug.stack(offer.getCostB()),
-                LostItemsDebug.stack(offer.getResult()),
-                LostItemsDebug.emeraldCount(player)
-        );
-
-        returnPaymentRemainders(player, trader);
-
-        LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        storage.removeUnclaimedAmount(offerData.entryId(), offer.getResult().getCount());
-        List<UUID> selectionIds = trader.saltsLostItems$getMarketSelectionIds();
-        selectionIds.remove(offerData.entryId());
-        trader.saltsLostItems$setMarketSelectionIds(selectionIds);
-
-        MinecraftServer server = player.level().getServer();
-        server.execute(() -> refreshAfterTrade(player, trader));
-    }
-
-    /**
-     * Rebuilds the open merchant menu after a custom trade consumes one market entry.
-     */
-    private static void refreshAfterTrade(ServerPlayer player, LostTraderSession trader) {
-        if (!player.isAlive()) {
-            return;
-        }
-
-        if (!(player.containerMenu instanceof MerchantMenu menu)) {
-            return;
-        }
-
-        if (!(((MerchantMenuAccessor) menu).saltsLostItems$getTrader() == trader)) {
-            return;
-        }
-
-        LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
-        List<LostItemEntry> marketEntries = getLockedMarketEntries(trader, storage);
-        if (!LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) {
-            openRegularMarketScreen(player, trader, getRecoveryTabCount(storage, player.getUUID()));
-            return;
-        }
-
-        MerchantOffers offers = buildMarketOffers(marketEntries);
-        applyOffers(trader, offers, LostOfferKind.MARKET);
-        resetMenu(menu, offers);
-        player.sendMerchantOffers(menu.containerId, offers, 1, trader.getVillagerXp(), trader.showProgressBar(), trader.canRestock());
-        LostItemsNetworking.sendToPlayer(player, new TraderTabStatePayload(
-                menu.containerId,
-                false,
-                marketEntries.size(),
-                getRecoveryTabCount(storage, player.getUUID())
-        ));
-    }
-
-    /**
-     * Opens the vanilla merchant UI populated with this trader's locked market entries.
-     */
-    private static void openMarketScreen(ServerPlayer player, LostTraderSession trader, List<LostItemEntry> marketEntries, int recoveryCount) {
-        MerchantOffers offers = buildMarketOffers(marketEntries);
-        applyOffers(trader, offers, LostOfferKind.MARKET);
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] openMarketScreen trader={} player={} offerCount={} recoveryCount={} emeraldsBeforeOpen={}",
-                trader.saltsLostItems$entity().getUUID(), LostItemsDebug.player(player), offers.size(), recoveryCount, LostItemsDebug.emeraldCount(player));
-        trader.setTradingPlayer(player);
-        trader.openTradingScreen(player, trader.saltsLostItems$entity().getDisplayName(), 1);
-        sendCurrentTabState(player, trader);
-        if (player.containerMenu instanceof MerchantMenu menu) {
-            LostItemsNetworking.sendToPlayer(player, new TraderTabStatePayload(
-                    menu.containerId,
-                    false,
-                    marketEntries.size(),
-                    recoveryCount
-            ));
+        if (player.containerMenu instanceof MerchantMenu menu && getTrader(menu) == trader) {
+            if (menu instanceof MarketMenu market) {
+                market.sendOffers();
+            } else {
+                sendCurrentTabState(player, trader);
+            }
+        } else if (trader.getTradingPlayer() == player) {
+            trader.setTradingPlayer(null);
         }
     }
 
-    /**
-     * Opens the trader's current vanilla merchant UI when there are no custom market offers.
-     */
-    private static void openRegularMarketScreen(ServerPlayer player, LostTraderSession trader, int recoveryCount) {
-        MerchantOffers offers = trader.saltsLostItems$getRegularOffers();
-        if (!offers.isEmpty()) {
-            ((AbstractVillagerAccessor) trader).saltsLostItems$setOffers(offers);
-        }
-
-        trader.saltsLostItems$setActiveTab(LostOfferKind.MARKET);
-        trader.setTradingPlayer(player);
-        trader.openTradingScreen(player, trader.saltsLostItems$entity().getDisplayName(), 1);
-        if (player.containerMenu instanceof MerchantMenu menu) {
-            LostItemsNetworking.sendToPlayer(player, new TraderTabStatePayload(
-                    menu.containerId,
-                    false,
-                    0,
-                    recoveryCount
-            ));
-        }
-    }
-
-    /**
-     * Opens the custom container menu for per-player death-loot recovery.
-     */
     private static void openRecoveryScreen(ServerPlayer player, LostTraderSession trader, int marketCount) {
-        trader.setTradingPlayer(player);
-        player.openMenu(new SimpleMenuProvider(
-                (containerId, inventory, ignored) -> new LostItemsRecoveryMenu(containerId, inventory, player, trader.saltsLostItems$entity().getId(), marketCount),
-                Component.literal("Lost Item Recovery")
-        ));
-    }
-
-    /**
-     * Builds a vanilla {@link MerchantOffers} list from persisted market entries.
-     */
-    private static MerchantOffers buildMarketOffers(List<LostItemEntry> entries) {
-        MerchantOffers offers = new MerchantOffers();
-        for (LostItemEntry entry : entries) {
-            offers.add(createMarketOffer(entry));
+        if (!inRange(player, trader) || trader.getTradingPlayer() != null) {
+            return;
         }
-        return offers;
+        trader.setTradingPlayer(player);
+        LostItemsNetworking.sendRules(player);
+        if (player.openMenu(new SimpleMenuProvider(
+                (id, inventory, ignored) -> new LostItemsRecoveryMenu(id, inventory, player, trader.saltsLostItems$entity().getId(), marketCount),
+                Component.literal("Lost Item Recovery")
+        )).isEmpty() && trader.getTradingPlayer() == player) {
+            trader.setTradingPlayer(null);
+        }
     }
 
     /**
-     * Creates one custom market trade and attaches storage metadata to it.
+     * Older versions sometimes serialized the active public menu into vanilla Offers. Only
+     * reset lists matching the complete old one-use market signature on legacy tagged traders.
+     * New saves always keep their own vanilla offers and remaining uses.
      */
-    private static MerchantOffer createMarketOffer(LostItemEntry entry) {
-        ItemStack result = entry.stack().copyWithCount(Math.min(entry.stack().getCount(), Math.max(1, entry.stack().getMaxStackSize())));
-        LostItemPrice price = LostItemPrice.fromStack(result);
-        MerchantOffer offer = GameVersion.marketOffer(price, result);
-        ((LostOfferTracking) offer).saltsLostItems$setOfferData(new LostOfferData(LostOfferKind.MARKET, null, entry.id()));
-        SaltsLostItems.LOGGER.info(
-                "[SLI DEBUG] createMarketOffer entryId={} stack={} priceValue={} primaryCost={} secondaryCost={}",
-                entry.id(),
-                LostItemsDebug.stack(result),
-                price.emeraldValue(),
-                LostItemsDebug.cost(price.primaryCost()),
-                LostItemsDebug.optionalCost(price.secondaryCost())
-        );
-        return offer;
-    }
-
-    /**
-     * Forces a merchant menu to re-evaluate its result after offers are replaced.
-     */
-    private static void resetMenu(MerchantMenu menu, MerchantOffers offers) {
-        MerchantContainer tradeContainer = ((MerchantMenuAccessor) menu).saltsLostItems$getTradeContainer();
-        menu.setSelectionHint(0);
-        menu.slotsChanged(tradeContainer);
-        SaltsLostItems.LOGGER.info("[SLI DEBUG] resetMenu containerId={} offers={} autoMoveItemsDisabled=true", menu.containerId, offers.size());
-    }
-
-    /**
-     * Replaces the trader's active offer list and records which custom tab it represents.
-     */
-    private static void applyOffers(LostTraderSession trader, MerchantOffers offers, LostOfferKind activeTab) {
-        ((AbstractVillagerAccessor) trader).saltsLostItems$setOffers(offers);
-        trader.saltsLostItems$setActiveTab(activeTab);
+    public static void repairLegacyOffers(LostTraderSession trader) {
+        AbstractVillagerAccessor access = (AbstractVillagerAccessor) trader;
+        MerchantOffers offers = access.saltsLostItems$getOffers();
+        if (offers == null || offers.isEmpty() || offers.size() > MARKET_LIMIT
+                || offers.size() > trader.saltsLostItems$getMarketSelectionIds().size()) {
+            return;
+        }
+        for (MerchantOffer offer : offers) {
+            if (offer.getMaxUses() != 1 || offer.getXp() != 0 || offer.getPriceMultiplier() != 0.0F
+                    || !offer.getCostB().isEmpty() || !offer.getBaseCostA().is(Items.EMERALD)
+                    || offer.getBaseCostA().getCount() != LostItemPrice.fromStack(offer.getResult()).emeraldValue()) {
+                return;
+            }
+        }
+        access.saltsLostItems$setOffers(null);
     }
 
     /**
@@ -399,7 +166,7 @@ public final class LostItemsTradeController {
 
         List<UUID> selectionIds = trader.saltsLostItems$getMarketSelectionIds();
         List<LostItemEntry> selectedEntries = storage.getUnclaimedItems(selectionIds);
-        if (!selectedEntries.isEmpty() || selectionIds.isEmpty() || storage.getUnclaimedItems().isEmpty()) {
+        if (!selectedEntries.isEmpty() || selectionIds.isEmpty() || !storage.hasUnclaimedItems()) {
             return selectedEntries;
         }
 
@@ -431,34 +198,17 @@ public final class LostItemsTradeController {
      * Computes the count shown on the recovery tab badge.
      */
     private static int getRecoveryTabCount(LostItemsStorage storage, UUID playerId) {
-        return storage.getPlayerLostItems(playerId).size()
-                + storage.getPlayerPurchasedItems(playerId).size()
-                + (LostItemsConfig.isBurnedFetchEnabled() ? storage.getPlayerBurnedItems(playerId).size() : 0)
-                + (LostItemsConfig.isVoidFetchEnabled() ? storage.getPlayerFallenItems(playerId).size() : 0)
-                + (LostItemsConfig.isFetchEnabled() ? storage.getPlayerPendingFetchItems(playerId).size() : 0)
-                + (LostItemsConfig.isFetchEnabled() ? storage.getTrackedDeathChunks(playerId).size() : 0);
-    }
-
-    /**
-     * Resolves and validates a trader entity from a client payload.
-     */
-    private static LostTraderSession getAccessibleTrader(ServerPlayer player, int traderEntityId) {
-        Entity entity = player.level().getEntity(traderEntityId);
-        if (!(entity instanceof LostTraderSession trader) || !trader.saltsLostItems$entity().isAlive()) {
-            return null;
-        }
-
-        if (player.distanceToSqr(trader.saltsLostItems$entity()) > TRADER_INTERACTION_RANGE_SQR) {
-            return null;
-        }
-
-        return trader;
+        var counts = storage.counts(playerId);
+        return counts.lost() + counts.purchased()
+                + (LostItemsConfig.isBurnedFetchEnabled() ? counts.burned() : 0)
+                + (LostItemsConfig.isVoidFetchEnabled() ? counts.fallen() : 0)
+                + (LostItemsConfig.isFetchEnabled() ? counts.pending() + counts.tracked() : 0);
     }
 
     /**
      * Randomly chooses up to eight unique item stacks for one wandering trader.
      *
-     * <p>The shuffle seed is derived from the trader UUID so the selection is stable if the method
+     * <p>The sampling seed is derived from the trader UUID so the selection is stable if the method
      * is called more than once before entity save data is written.</p>
      */
     private static void lockMarketSelectionIfNeeded(LostTraderSession trader, LostItemsStorage storage) {
@@ -470,91 +220,10 @@ public final class LostItemsTradeController {
             return;
         }
 
-        List<LostItemEntry> selectionPool = new ArrayList<>(storage.getUnclaimedItems());
         UUID traderId = trader.saltsLostItems$entity().getUUID();
         long seed = traderId.getMostSignificantBits() ^ traderId.getLeastSignificantBits();
-        Collections.shuffle(selectionPool, new Random(seed));
-
-        List<UUID> selectedIds = new ArrayList<>();
-        List<ItemStack> selectedStacks = new ArrayList<>();
-        for (LostItemEntry entry : selectionPool) {
-            // Avoid duplicate visual offers even if storage has multiple compatible stacks.
-            boolean duplicate = selectedStacks.stream().anyMatch(existing -> GameVersion.sameStack(existing, entry.stack()));
-            if (duplicate) {
-                continue;
-            }
-
-            selectedIds.add(entry.id());
-            selectedStacks.add(entry.stack().copy());
-            if (selectedIds.size() >= MARKET_LIMIT) {
-                break;
-            }
-        }
-
-        trader.saltsLostItems$setMarketSelectionIds(selectedIds);
+        List<UUID> ids = storage.selectMarketItems(seed, MARKET_LIMIT).stream().map(LostItemEntry::id).toList();
+        trader.saltsLostItems$setMarketSelectionIds(ids);
         trader.saltsLostItems$setLockedMarketSelection(true);
-    }
-
-    /**
-     * Removes the configured recovery payment from the player's inventory.
-     */
-    private static boolean removeRecoveryPayment(ServerPlayer player, int paymentCount) {
-        int totalPaymentItems = 0;
-        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (LostItemsConfig.isDeathLootPaymentItem(stack)) {
-                totalPaymentItems += stack.getCount();
-                if (totalPaymentItems >= paymentCount) {
-                    break;
-                }
-            }
-        }
-
-        if (totalPaymentItems < paymentCount) {
-            return false;
-        }
-
-        int remaining = paymentCount;
-        for (int slot = 0; slot < player.getInventory().getContainerSize() && remaining > 0; slot++) {
-            ItemStack stack = player.getInventory().getItem(slot);
-            if (!LostItemsConfig.isDeathLootPaymentItem(stack)) {
-                continue;
-            }
-
-            int removed = Math.min(remaining, stack.getCount());
-            stack.shrink(removed);
-            remaining -= removed;
-        }
-
-        player.getInventory().setChanged();
-        return true;
-    }
-
-    /**
-     * Returns any extra items left in the vanilla merchant payment slots after a custom trade.
-     */
-    private static void returnPaymentRemainders(ServerPlayer player, LostTraderSession trader) {
-        if (!(player.containerMenu instanceof MerchantMenu menu)) {
-            return;
-        }
-
-        if (!(((MerchantMenuAccessor) menu).saltsLostItems$getTrader() == trader)) {
-            return;
-        }
-
-        MerchantContainer tradeContainer = ((MerchantMenuAccessor) menu).saltsLostItems$getTradeContainer();
-        returnPaymentSlot(player, tradeContainer, 0);
-        returnPaymentSlot(player, tradeContainer, 1);
-        menu.slotsChanged(tradeContainer);
-    }
-
-    /**
-     * Moves one merchant payment slot back into the player inventory.
-     */
-    private static void returnPaymentSlot(ServerPlayer player, MerchantContainer tradeContainer, int slot) {
-        ItemStack remainder = tradeContainer.removeItemNoUpdate(slot);
-        if (!remainder.isEmpty()) {
-            player.getInventory().placeItemBackInInventory(remainder);
-        }
     }
 }

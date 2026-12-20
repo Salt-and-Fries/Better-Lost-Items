@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "org.saltslostitems"
-version = "1.3"
+version = "1.3.1"
 
 prism {
     metadata {
@@ -146,11 +146,20 @@ val verifyModJars = tasks.register("verifyModJars") {
                     "salts_lost_items.mixins.json",
                     "assets/salts_lost_items/textures/gui/lost_items_recovery.png",
                     "$base/LostItemsStorage.class",
+                    "$base/CaptureJournal.class",
+                    "$base/MarketMenu.class",
+                    "$base/RecoveryRulesPayload.class",
+                    "$base/mixin/ItemLifecycleMixin.class",
+                    "$base/mixin/ItemRemovalMixin.class",
                     "$base/client/LostItemsRecoveryMenuScreen.class",
                     "$base/mixin/ItemEntityMixin.class"
                 )
                 for (entry in entries) {
                     check(jar.getEntry(entry) != null) { "$name is missing $entry" }
+                }
+                val fixtures = listOf("ServerChecks", "MarketChecks", "StorageChecks", "FetchChecks", "ContainerChecks", "TestInput")
+                for (fixture in fixtures) {
+                    check(jar.getEntry("$base/$fixture.class") == null) { "$name contains test class $fixture" }
                 }
                 if (metadata == "META-INF/mods.toml") {
                     check(jar.getEntry("salts_lost_items.refmap.json") != null) { "$name is missing its Forge refmap" }

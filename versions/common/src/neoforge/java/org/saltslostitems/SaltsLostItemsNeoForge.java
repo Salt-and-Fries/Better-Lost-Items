@@ -40,11 +40,5 @@ public final class SaltsLostItemsNeoForge {
                 (packet, context) -> LostItemsNetworking.handle((net.minecraft.server.level.ServerPlayer) context.player(), packet));
         registrar.playToServer(SwitchTraderTabPayload.TYPE, SwitchTraderTabPayload.STREAM_CODEC,
                 (packet, context) -> LostItemsNetworking.handle((net.minecraft.server.level.ServerPlayer) context.player(), packet));
-        registrar.playToServer(OpenTraderMarketPayload.TYPE, OpenTraderMarketPayload.STREAM_CODEC,
-                (packet, context) -> LostItemsNetworking.handle((net.minecraft.server.level.ServerPlayer) context.player(), packet));
-        registrar.playToServer(PurchaseRecoveryItemsPayload.TYPE, PurchaseRecoveryItemsPayload.STREAM_CODEC,
-                (packet, context) -> LostItemsNetworking.handle((net.minecraft.server.level.ServerPlayer) context.player(), packet));
-        registrar.playToServer(CollectRecoveryItemPayload.TYPE, CollectRecoveryItemPayload.STREAM_CODEC,
-                (packet, context) -> LostItemsNetworking.handle((net.minecraft.server.level.ServerPlayer) context.player(), packet));
     }
 }

@@ -1,0 +1,83 @@
+// Opt into the test fixtures only for explicit development server runs.
+if (gradle.startParameter.taskNames.empty || !gradle.startParameter.taskNames.every { it.endsWith(':runServer') }) {
+    throw new GradleException('Use tests/server.gradle with explicit per-loader runServer tasks only.')
+}
+allprojects { proj ->
+    if (!(proj.name in ['fabric','forge','neoforge'])) return
+    def game = proj.parent.name
+    def fixtures = rootProject.file('tests/server')
+    def generated = proj.file('build/testServerSources')
+    def original = rootProject.file('versions/common/src/minecraft/java/org/saltslostitems/SaltsLostItems.java')
+    def prepare = tasks.register('prepareServerChecks') {
+        inputs.files(original, new File(fixtures, 'TestInput.java.template'))
+        inputs.property('game', game)
+        outputs.dir(generated)
+        doLast {
+            generated.mkdirs()
+            def tick = 'public static void tick(MinecraftServer server) {'
+            def start = 'configDirectory = configPath;'
+            if (!original.text.contains(start) || !original.text.contains(tick)) {
+                throw new GradleException('Update test hooks before starting a server.')
+            }
+            new File(generated, 'SaltsLostItems.java').text = original.text
+                    .replace(start, 'ServerChecks.verifyLaunch();\n        ' + start)
+                    .replace(tick, tick + '\n        ServerChecks.tick(server);')
+            new File(generated, 'TestInput.java').text = new File(fixtures, 'TestInput.java.template').text
+                    .replace('VILLAGER_CLASS', game in ['1.20.1', '1.21.1'] ? 'npc.Villager' : 'npc.villager.Villager')
+                    .replace('TRADER_CLASS', game in ['1.20.1', '1.21.1'] ? 'npc.WanderingTrader' : 'npc.wanderingtrader.WanderingTrader')
+                    .replace('CLICK_TYPE', game == '26.1.2' ? 'ContainerInput' : 'ClickType')
+                    .replace('CLIENT_INFO', game == '1.20.1' ? '' : ', net.minecraft.server.level.ClientInformation.createDefault()')
+                    .replace('COOKIE', game == '1.20.1' ? '' : ', net.minecraft.server.network.CommonListenerCookie.createInitial(profile, false)')
+        }
+    }
+    gradle.projectsEvaluated {
+        def compile = proj.tasks.getByName('compileJava')
+        compile.dependsOn(prepare)
+        compile.exclude { entry -> entry.file == original }
+        compile.source(proj.fileTree(generated).matching { include '*.java' })
+        compile.source(proj.fileTree(fixtures).matching { include '*.java' })
+        compile.source(rootProject.file('tests/' + (game == '1.20.1' ? 'legacy' : 'components') + '/ContainerChecks.java'))
+    }
+    tasks.matching { it.name == 'runServer' }.configureEach { task ->
+        def folder = rootProject.file('.gradle/regression/' + game + '-' + proj.name)
+        def normal = proj.file('runs/' + game + '/' + proj.name + '/server')
+        doFirst {
+            // Prism launches in the loader's configured run directory, even if JavaExec's
+            // workingDir is overridden at execution. Never reuse an existing development server.
+            def work = normal.canonicalFile
+            def root = proj.projectDir.canonicalFile.toPath().resolve('runs')
+            if (!work.toPath().startsWith(root) || work.listFiles()?.any { it.name != 'eula.txt' }) {
+                throw new GradleException("Checks need a fresh Prism server directory. Preserving $work")
+            }
+            work.mkdirs()
+            task.workingDir(work)
+            new File(work, 'sli-test-fixture').createNewFile()
+            def flat = '{"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:grass_block","height":3}],"biome":"minecraft:plains"}'
+            new File(work, 'server.properties').text = "motd=Local SLI checks\nserver-ip=127.0.0.1\nserver-port=0\nlevel-type=minecraft:flat\ngenerator-settings=$flat\nlevel-name=sli_regression\nview-distance=2\nsimulation-distance=3\n"
+            def properties = new Properties()
+            new File(work, 'server.properties').withInputStream { properties.load(it) }
+            if (properties['server-ip'] != '127.0.0.1' || properties['server-port'] != '0') {
+                throw new GradleException('Regression servers must use loopback and an ephemeral port.')
+            }
+            task.jvmArgs '-Djava.awt.headless=true', '-XX:ActiveProcessorCount=4', '-Xmx1800m', '-Dsli.tests=' + work.canonicalPath
+            task.args '--nogui'
+            task.ext.checkResult = new File(work, 'checks-passed')
+        }
+        doLast {
+            def work = normal.canonicalFile
+            if (!work.toPath().startsWith(proj.projectDir.canonicalFile.toPath().resolve('runs'))
+                    || !new File(work, 'sli-test-fixture').isFile()) {
+                throw new GradleException("Unexpected server directory $work")
+            }
+            def passed = task.ext.checkResult.isFile()
+            folder.mkdirs()
+            def archive = folder.canonicalFile.toPath().resolve('case-' + UUID.randomUUID())
+            if (!archive.startsWith(rootProject.projectDir.canonicalFile.toPath().resolve('.gradle/regression'))) {
+                throw new GradleException('Unexpected archive location')
+            }
+            java.nio.file.Files.move(work.toPath(), archive)
+            if (!passed) throw new GradleException("Server checks failed. See $archive/logs/latest.log")
+        }
+        timeout = java.time.Duration.ofSeconds(180)
+    }
+}

@@ -18,7 +18,7 @@ import java.util.Optional;
  *
  * @param primaryCost primary merchant cost slot
  * @param secondaryCost optional secondary cost slot
- * @param emeraldValue unclamped value exposed for debug logging
+ * @param emeraldValue final price after applying the market cap
  */
 public record LostItemPrice(ItemCost primaryCost, Optional<ItemCost> secondaryCost, int emeraldValue) {
     private static final int MAX_EMERALD_VALUE = 32;
@@ -43,6 +43,7 @@ public record LostItemPrice(ItemCost primaryCost, Optional<ItemCost> secondaryCo
             case UNCOMMON -> 2.5D;
             case RARE -> 5.0D;
             case EPIC -> 9.0D;
+            default -> 1.0D; // Forge and NeoForge may extend Rarity.
         };
 
         ItemEnchantments enchantments = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
@@ -66,6 +67,7 @@ public record LostItemPrice(ItemCost primaryCost, Optional<ItemCost> secondaryCo
                 case UNCOMMON -> 1.0D;
                 case RARE -> 1.5D;
                 case EPIC -> 2.5D;
+                default -> 0.5D;
             };
         }
 

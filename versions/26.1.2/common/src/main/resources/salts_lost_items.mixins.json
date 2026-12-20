@@ -4,18 +4,16 @@
   "package": "org.saltslostitems.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "AbstractContainerMenuAccessor",
     "AbstractVillagerAccessor",
-    "AbstractVillagerMixin",
     "ItemEntityMixin",
     "LivingEntityMixin",
     "MerchantMenuAccessor",
-    "MerchantMenuMixin",
-    "MerchantOfferMixin",
     "MobMixin",
     "PlayerMixin",
     "ServerLevelMixin",
-    "WanderingTraderMixin"
+    "WanderingTraderMixin",
+    "ItemLifecycleMixin",
+    "ItemRemovalMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -3,9 +3,7 @@ package org.saltslostitems.mixin;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import org.saltslostitems.SaltsLostItems;
 import org.saltslostitems.DeathDropTrackingContext;
-import org.saltslostitems.LostItemsDebug;
 import org.saltslostitems.TrackedItemEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -36,9 +34,6 @@ public abstract class LivingEntityMixin {
         ItemEntity droppedEntity = cir.getReturnValue();
         if (droppedEntity != null) {
             ((TrackedItemEntity) droppedEntity).saltsLostItems$setOwnerId(trackedPlayerId);
-            SaltsLostItems.LOGGER.info("[SLI DEBUG] Tagged death drop entityId={} owner={} stack={}", droppedEntity.getId(), trackedPlayerId, LostItemsDebug.stack(droppedEntity.getItem()));
-        } else {
-            SaltsLostItems.LOGGER.info("[SLI DEBUG] spawnAtLocation returned null for owner={} stack={}", trackedPlayerId, LostItemsDebug.stack(stack));
         }
     }
 }

@@ -9,7 +9,8 @@ import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.saltslostitems.SaltsLostItems;
 import org.saltslostitems.LostItemsPacket;
-import org.saltslostitems.RecoveryScreenPayload;
+import org.saltslostitems.RecoveryRulesPayload;
+import org.saltslostitems.LostItemsNetworking;
 import org.saltslostitems.TraderTabStatePayload;
 
 public final class ForgeClient {
@@ -30,8 +31,8 @@ public final class ForgeClient {
     public static void receive(LostItemsPacket packet) {
         if (packet instanceof TraderTabStatePayload tab) {
             LostItemsClientState.apply(tab);
-        } else if (packet instanceof RecoveryScreenPayload screen) {
-            LostItemsClientState.openOrRefreshRecovery(screen);
+        } else if (packet instanceof RecoveryRulesPayload screen) {
+            LostItemsNetworking.receiveRules(screen);
         }
     }
 }

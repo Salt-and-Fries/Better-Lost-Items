@@ -78,9 +78,14 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
         }
 
         this.saltsLostItems$ensureButtons();
-        this.shopItem = 0;
-        this.scrollOff = 0;
-        this.getMenu().setSelectionHint(0);
+        // An update to another player's stock or to a recovery badge shouldn't
+        // move the current customer's selection onto a different recipe.
+        int size = this.getMenu().getOffers().size();
+        if (this.shopItem >= size) {
+            this.shopItem = 0;
+            this.scrollOff = 0;
+            this.getMenu().setSelectionHint(0);
+        }
 
         this.saltsLostItems$marketButton.setSelected(true);
         this.saltsLostItems$marketButton.setTooltipMessage(Component.literal("Market (" + state.marketCount() + ")"));

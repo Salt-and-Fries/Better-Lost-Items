@@ -11,10 +11,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.saltslostitems.GameVersion;
-import org.saltslostitems.LostItemsConfig;
 import org.saltslostitems.LostItemsNetworking;
 import org.saltslostitems.LostItemsRecoveryMenu;
-import org.saltslostitems.OpenTraderMarketPayload;
 import org.saltslostitems.RecoveryScrollPayload;
 
 /**
@@ -84,8 +82,8 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
                 Component.literal("Market"),
                 false,
                 button -> {
-                    if (this.menu.getTraderEntityId() != 0) {
-                        LostItemsNetworking.sendToServer(new OpenTraderMarketPayload(this.menu.getTraderEntityId()));
+                    if (this.minecraft != null && this.minecraft.gameMode != null) {
+                        this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, LostItemsRecoveryMenu.MARKET_BUTTON_ID);
                     }
                 }
         ));
@@ -270,7 +268,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
     private void updateWidgetState() {
         if (this.marketTab != null) {
             this.marketTab.setSelected(false);
-            this.marketTab.active = this.menu.getTraderEntityId() != 0;
+            this.marketTab.active = true;
             this.marketTab.setTooltipMessage(Component.literal("Market (" + this.menu.getMarketCount() + ")"));
         }
 
@@ -284,8 +282,8 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
         }
 
         if (this.fetchButton != null) {
-            this.fetchButton.visible = LostItemsConfig.isFetchEnabled();
-            this.fetchButton.active = LostItemsConfig.isFetchEnabled() && this.menu.canFetch();
+            this.fetchButton.visible = this.menu.rules().isFetchEnabled();
+            this.fetchButton.active = this.menu.rules().isFetchEnabled() && this.menu.canFetch();
             this.fetchButton.setMessage(this.fetchButtonMessage());
         }
     }
@@ -436,7 +434,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      * @return active background texture based on configured fetch features
      */
     private ResourceLocation backgroundTexture() {
-        return GameVersion.id(LostItemsConfig.fetchLayout().texturePath());
+        return GameVersion.id(this.menu.rules().fetchLayout().texturePath());
     }
 
     /**
@@ -445,39 +443,39 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
     private void drawGhostItems(GuiGraphics graphics) {
         this.drawGhostItem(
                 graphics,
-                LostItemsConfig.deathLootPaymentStack(),
+                this.menu.rules().deathLootPaymentStack(),
                 LostItemsRecoveryMenu.PAYMENT_SLOT_X,
                 LostItemsRecoveryMenu.PAYMENT_SLOT_Y,
                 this.menu.getPaymentInputStack().isEmpty()
         );
 
-        if (!LostItemsConfig.isFetchEnabled()) {
+        if (!this.menu.rules().isFetchEnabled()) {
             return;
         }
 
         this.drawGhostItem(
                 graphics,
-                LostItemsConfig.journeyGhostStack(),
-                LostItemsConfig.journeySlotX(),
+                this.menu.rules().journeyGhostStack(),
+                this.menu.rules().journeySlotX(),
                 LostItemsRecoveryMenu.FETCH_SUPPLY_SLOT_Y,
                 this.menu.getJourneyInputStack().isEmpty()
         );
 
-        if (LostItemsConfig.isBurnedFetchEnabled()) {
+        if (this.menu.rules().isBurnedFetchEnabled()) {
             this.drawGhostItem(
                     graphics,
-                    LostItemsConfig.burnedGhostStack(),
-                    LostItemsConfig.burnedSlotX(),
+                    this.menu.rules().burnedGhostStack(),
+                    this.menu.rules().burnedSlotX(),
                     LostItemsRecoveryMenu.FETCH_SUPPLY_SLOT_Y,
                     this.menu.getBurnedInputStack().isEmpty()
             );
         }
 
-        if (LostItemsConfig.isVoidFetchEnabled()) {
+        if (this.menu.rules().isVoidFetchEnabled()) {
             this.drawGhostItem(
                     graphics,
-                    LostItemsConfig.voidGhostStack(),
-                    LostItemsConfig.voidSlotX(),
+                    this.menu.rules().voidGhostStack(),
+                    this.menu.rules().voidSlotX(),
                     LostItemsRecoveryMenu.FETCH_SUPPLY_SLOT_Y,
                     this.menu.getFallenInputStack().isEmpty()
             );
@@ -507,18 +505,18 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      * Draws complete/incomplete markers above enabled fetch supply slots.
      */
     private void drawFetchStatusBadges(GuiGraphics graphics) {
-        if (!LostItemsConfig.isFetchEnabled()) {
+        if (!this.menu.rules().isFetchEnabled()) {
             return;
         }
 
-        this.drawFetchStatusBadge(graphics, LostItemsConfig.journeySlotX(), this.hasJourneySupply());
+        this.drawFetchStatusBadge(graphics, this.menu.rules().journeySlotX(), this.hasJourneySupply());
 
-        if (LostItemsConfig.isBurnedFetchEnabled()) {
-            this.drawFetchStatusBadge(graphics, LostItemsConfig.burnedSlotX(), this.hasBurnedFetchSupply());
+        if (this.menu.rules().isBurnedFetchEnabled()) {
+            this.drawFetchStatusBadge(graphics, this.menu.rules().burnedSlotX(), this.hasBurnedFetchSupply());
         }
 
-        if (LostItemsConfig.isVoidFetchEnabled()) {
-            this.drawFetchStatusBadge(graphics, LostItemsConfig.voidSlotX(), this.hasVoidFetchSupply());
+        if (this.menu.rules().isVoidFetchEnabled()) {
+            this.drawFetchStatusBadge(graphics, this.menu.rules().voidSlotX(), this.hasVoidFetchSupply());
         }
     }
 
@@ -548,21 +546,21 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      * Shows the correct dynamic tooltip when hovering a fetch status badge.
      */
     private void setFetchBadgeTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-        if (!LostItemsConfig.isFetchEnabled()) {
+        if (!this.menu.rules().isFetchEnabled()) {
             return;
         }
 
-        if (this.isHoveringFetchStatus(LostItemsConfig.journeySlotX(), mouseX, mouseY)) {
+        if (this.isHoveringFetchStatus(this.menu.rules().journeySlotX(), mouseX, mouseY)) {
             graphics.renderTooltip(this.font, this.journeyTooltip(), mouseX, mouseY);
             return;
         }
 
-        if (LostItemsConfig.isBurnedFetchEnabled() && this.isHoveringFetchStatus(LostItemsConfig.burnedSlotX(), mouseX, mouseY)) {
+        if (this.menu.rules().isBurnedFetchEnabled() && this.isHoveringFetchStatus(this.menu.rules().burnedSlotX(), mouseX, mouseY)) {
             graphics.renderTooltip(this.font, this.burnedTooltip(), mouseX, mouseY);
             return;
         }
 
-        if (LostItemsConfig.isVoidFetchEnabled() && this.isHoveringFetchStatus(LostItemsConfig.voidSlotX(), mouseX, mouseY)) {
+        if (this.menu.rules().isVoidFetchEnabled() && this.isHoveringFetchStatus(this.menu.rules().voidSlotX(), mouseX, mouseY)) {
             graphics.renderTooltip(this.font, this.voidTooltip(), mouseX, mouseY);
         }
     }
@@ -579,7 +577,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
         if (this.menu.isFetchActive()) {
             tooltip = Component.literal("This trader is already fetching your loot.");
         } else if (!this.hasFetchableLoot()) {
-            tooltip = Component.literal("No unloaded, burned, or void-lost loot is waiting to be fetched.");
+            tooltip = Component.literal("No tracked, burned, or void-lost loot is waiting to be fetched.");
         } else if (!this.hasJourneySupply()) {
             tooltip = this.journeyTooltip();
         } else if (this.menu.getBurnedCount() > 0 && !this.hasBurnedFetchSupply()) {
@@ -606,28 +604,28 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      * @return tooltip text for the journey supply requirement
      */
     private Component journeyTooltip() {
-        int amount = LostItemsConfig.journeySupplyAmount();
-        if (LostItemsConfig.useFoodForJourney()) {
+        int amount = this.menu.rules().journeySupplyAmount();
+        if (this.menu.rules().useFoodForJourney()) {
             return Component.literal(amount + " non-raw food " + (amount == 1 ? "item is" : "items are") + " needed to find your old loot.");
         }
 
-        return Component.literal(this.requirementText(amount, LostItemsConfig.journeyGhostStack(), "your old loot"));
+        return Component.literal(this.requirementText(amount, this.menu.rules().journeyGhostStack(), "your old loot"));
     }
 
     /**
      * @return tooltip text for the burned-loot fetch requirement
      */
     private Component burnedTooltip() {
-        int amount = LostItemsConfig.burnedFetchAmount();
-        return Component.literal(this.requirementText(amount, LostItemsConfig.burnedGhostStack(), "your burned loot"));
+        int amount = this.menu.rules().burnedFetchAmount();
+        return Component.literal(this.requirementText(amount, this.menu.rules().burnedGhostStack(), "your burned loot"));
     }
 
     /**
      * @return tooltip text for the void-loot fetch requirement
      */
     private Component voidTooltip() {
-        int amount = LostItemsConfig.voidFetchAmount();
-        return Component.literal(this.requirementText(amount, LostItemsConfig.voidGhostStack(), "your void loot"));
+        int amount = this.menu.rules().voidFetchAmount();
+        return Component.literal(this.requirementText(amount, this.menu.rules().voidGhostStack(), "your void loot"));
     }
 
     /**
@@ -673,7 +671,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      */
     private boolean hasJourneySupply() {
         ItemStack stack = this.menu.getJourneyInputStack();
-        return LostItemsConfig.isJourneySupply(stack) && stack.getCount() >= LostItemsConfig.journeySupplyAmount();
+        return this.menu.rules().isJourneySupply(stack) && stack.getCount() >= this.menu.rules().journeySupplyAmount();
     }
 
     /**
@@ -681,7 +679,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      */
     private boolean hasBurnedFetchSupply() {
         ItemStack stack = this.menu.getBurnedInputStack();
-        return LostItemsConfig.isBurnedFetchSupply(stack) && stack.getCount() >= LostItemsConfig.burnedFetchAmount();
+        return this.menu.rules().isBurnedFetchSupply(stack) && stack.getCount() >= this.menu.rules().burnedFetchAmount();
     }
 
     /**
@@ -689,7 +687,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
      */
     private boolean hasVoidFetchSupply() {
         ItemStack stack = this.menu.getFallenInputStack();
-        return LostItemsConfig.isVoidFetchSupply(stack) && stack.getCount() >= LostItemsConfig.voidFetchAmount();
+        return this.menu.rules().isVoidFetchSupply(stack) && stack.getCount() >= this.menu.rules().voidFetchAmount();
     }
 
     /**

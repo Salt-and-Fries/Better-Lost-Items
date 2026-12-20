@@ -10,7 +10,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.saltslostitems.SaltsLostItems;
 import org.saltslostitems.LostItemsNetworking;
-import org.saltslostitems.RecoveryScreenPayload;
+import org.saltslostitems.RecoveryRulesPayload;
 import org.saltslostitems.TraderTabStatePayload;
 
 public final class NeoForgeClient {
@@ -29,7 +29,7 @@ public final class NeoForgeClient {
         LostItemsClientState.apply(packet);
     }
 
-    public static void receive(RecoveryScreenPayload packet) {
-        LostItemsClientState.openOrRefreshRecovery(packet);
+    public static void receive(RecoveryRulesPayload packet) {
+        LostItemsNetworking.receiveRules(packet);
     }
 }
