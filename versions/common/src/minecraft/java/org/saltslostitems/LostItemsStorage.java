@@ -255,10 +255,10 @@ public final class LostItemsStorage {
         if (stack.isEmpty()) {
             return false;
         }
-        if (entity == null && player != null) {
+        if (entity == null) {
             return update(player, next -> bucket(next, bucket).addAll(split(List.of(stack))));
         }
-        return record(new Capture(player, bucket, split(List.of(stack)), entity == null ? List.of() : List.of(entity), null, false));
+        return record(new Capture(player, bucket, split(List.of(stack)), List.of(entity), null, false));
     }
 
     private boolean record(Capture capture) {
@@ -329,11 +329,15 @@ public final class LostItemsStorage {
     }
 
     private static List<LostItemEntry> split(List<ItemStack> stacks) {
+        return split(stacks, false);
+    }
+
+    private static List<LostItemEntry> split(List<ItemStack> stacks, boolean deathDrop) {
         List<LostItemEntry> result = new ArrayList<>();
         for (ItemStack stack : stacks) {
             ItemStack remaining = stack.copy();
             while (!remaining.isEmpty()) {
-                result.add(new LostItemEntry(UUID.randomUUID(), remaining.split(Math.max(1, remaining.getMaxStackSize()))));
+                result.add(new LostItemEntry(UUID.randomUUID(), remaining.split(Math.max(1, remaining.getMaxStackSize())), deathDrop));
             }
         }
         return result;
@@ -344,7 +348,13 @@ public final class LostItemsStorage {
     }
 
     public synchronized boolean addUnclaimed(ItemStack stack, UUID entity) {
-        return capture(null, Bucket.MARKET, stack, entity);
+        return addUnclaimed(stack, entity, false);
+    }
+
+    public synchronized boolean addUnclaimed(ItemStack stack, UUID entity, boolean deathDrop) {
+        if (stack.isEmpty()) return false;
+        return record(new Capture(null, Bucket.MARKET, split(List.of(stack), deathDrop),
+                entity == null ? List.of() : List.of(entity), null, false));
     }
 
     public synchronized boolean addPlayerLostItem(UUID player, ItemStack stack) {
@@ -388,6 +398,10 @@ public final class LostItemsStorage {
         return marketUnavailable ? List.of() : market.select(seed, limit);
     }
 
+    synchronized List<LostItemEntry> refreshMarketItems(List<UUID> locked, long seed, int limit) {
+        return marketUnavailable ? List.of() : market.refresh(locked, seed, limit);
+    }
+
     public synchronized List<LostItemEntry> getUnclaimedItems() {
         return marketUnavailable ? List.of() : copy(market.snapshot());
     }
@@ -419,11 +433,11 @@ public final class LostItemsStorage {
         }
         ItemStack remaining = entry.stack().copy();
         remaining.shrink(amount);
-        market.replace(id, remaining);
+        market.replace(new LostItemEntry(id, remaining, entry.deathDrop()));
         if (saveMarket()) {
             return true;
         }
-        market.replace(id, entry.stack());
+        market.replace(entry);
         return false;
     }
 

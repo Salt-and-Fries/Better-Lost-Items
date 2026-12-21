@@ -45,7 +45,6 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
         this.saltsLostItems$recoveryButton = null;
         TraderTabStatePayload state = LostItemsClientState.get(this.saltsLostItems$getContainerId());
         if (state != null) {
-            this.saltsLostItems$ensureButtons();
             this.saltsLostItems$applyTabState(state);
         }
 
@@ -71,7 +70,7 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
      */
     @Override
     public void saltsLostItems$applyTabState(TraderTabStatePayload state) {
-        if (state.containerId() != this.saltsLostItems$getContainerId()) {
+        if (state.recoveryHidden() || state.containerId() != this.saltsLostItems$getContainerId()) {
             return;
         }
 

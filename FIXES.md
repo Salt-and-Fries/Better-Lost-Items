@@ -70,6 +70,12 @@ The test used a temporary helper mod to seed a trader, drive screen input and ch
 
 On 26.4.x, the inventory input group covered the Redeem button and consumed clicks. The recovery screen now checks its buttons first. The 26.x config editor also keeps partially visible rows out of its header and footer. The server suite separately checks the command root for all five permission levels.
 
+### Recovery and market switches
+
+The server suite checks all four switch combinations through the trader interaction and item expiry hooks. It also checks late arrivals on an existing trader, stable open trades, disabled tab requests, private cache retention, paid journey suspension and resumption, duplicate stack handling, and priority after journal replay and a saved snapshot.
+
+On Fabric 26.4.1 and NeoForge 26.3 and 26.4.1, a graphical client bought a priority diamond pickaxe from an existing trader. The market-only screen had no tabs before or after a resize and purchase. Turning off both features restored vanilla offers. Re-enabling Recovery exposed the original private loot. The administrator editor disabled payment controls when Recovery was off and saved both switch positions.
+
 ## Running the checks
 
 The [Gradle test script](tests/server.gradle) runs actual development servers with disposable worlds, real game inventories, codecs and mixins. The simulated players discard outgoing packets. The script guards the launch directory, sets loopback and an ephemeral port, and stops the server after the checks. Use an empty Prism server directory for each target. The script refuses to reuse a directory containing anything beyond the launcher's EULA file.

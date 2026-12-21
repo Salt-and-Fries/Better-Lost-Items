@@ -12,7 +12,7 @@ public interface LostItemsPacket {
         if (packet instanceof TraderTabStatePayload p) {
             buf.writeVarInt(0);
             buf.writeVarInt(p.containerId());
-            buf.writeBoolean(p.recoveryTab());
+            buf.writeBoolean(p.recoveryHidden());
             buf.writeVarInt(p.marketCount());
             buf.writeVarInt(p.recoveryCount());
         } else if (packet instanceof RecoveryRulesPayload p) {

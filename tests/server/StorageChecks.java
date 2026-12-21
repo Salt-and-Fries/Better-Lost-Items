@@ -24,6 +24,7 @@ public final class StorageChecks {
         migration(server, root.resolve("upgrade"));
         importRetry(server, root.resolve("rename").resolve(SaltsLostItems.MOD_ID));
         replay(server, root.resolve("captures"));
+        priority(server, root.resolve("priority"));
         rollback(server, root.resolve("rollback"));
         unreadable(server, root.resolve("invalid"));
     }
@@ -75,6 +76,37 @@ public final class StorageChecks {
         check(contents.get("id").getAsString().equals("minecraft:diamond")
                 && contents.get(contents.has("Count") ? "Count" : "count").getAsInt() == 7, "box lost its contents");
         check(Files.readString(players.resolve(id + ".json.unversioned.bak")).equals(legacy), "missing upgrade backup");
+    }
+
+    private static void priority(MinecraftServer server, Path root) {
+        var storage = new LostItemsStorage(server, root);
+        check(storage.addUnclaimed(new ItemStack(Items.APPLE, 5)), "ordinary apples");
+        check(storage.addUnclaimed(new ItemStack(Items.APPLE, 2), UUID.randomUUID(), true), "priority apples");
+        check(storage.addUnclaimed(new ItemStack(Items.APPLE, 3), UUID.randomUUID(), true), "merge priority apples");
+        check(storage.addUnclaimed(new ItemStack(Items.BREAD)), "ordinary bread");
+        storage = new LostItemsStorage(server, root);
+        var selection = storage.selectMarketItems(42, 8);
+        check(selection.size() == 2 && selection.get(0).deathDrop() && selection.get(0).stack().getCount() == 5
+                && selection.get(1).stack().is(Items.BREAD), "journal replay lost priority or mixed stacks");
+        UUID id = selection.get(0).id();
+        check(storage.removeUnclaimedAmount(id, 1), "partial priority purchase");
+        storage.saveAll();
+        storage = new LostItemsStorage(server, root);
+        var remaining = storage.selectMarketItems(12, 1).get(0);
+        check(remaining.id().equals(id) && remaining.deathDrop() && remaining.stack().getCount() == 4,
+                "priority did not survive checkpoint");
+        check(storage.removeUnclaimed(id), "final priority purchase");
+        check(storage.selectMarketItems(42, 8).stream().anyMatch(e -> !e.deathDrop()
+                && e.stack().is(Items.APPLE) && e.stack().getCount() == 5), "ordinary stock lost");
+        for (var item : List.of(Items.DIAMOND, Items.STRING, Items.FEATHER, Items.CARROT, Items.CLAY,
+                Items.GOLD_INGOT, Items.IRON_INGOT, Items.COBBLESTONE, Items.SAND, Items.DIRT)) {
+            check(storage.addUnclaimed(new ItemStack(item), UUID.randomUUID(), true), "add priority variant");
+        }
+        for (int seed = 0; seed < 16; seed++) {
+            var offers = storage.selectMarketItems(seed, 8);
+            check(offers.size() == 8 && offers.stream().allMatch(LostItemEntry::deathDrop)
+                    && offers.stream().map(LostItemEntry::id).distinct().count() == 8, "full priority window");
+        }
     }
 
     private static void replay(MinecraftServer server, Path root) {

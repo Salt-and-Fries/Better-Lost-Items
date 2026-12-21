@@ -12,6 +12,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import org.saltslostitems.LegacyData;
+import org.saltslostitems.LostItemsConfig;
 import org.saltslostitems.LostItemsTradeController;
 import org.saltslostitems.LostItemsTraderJourneyManager;
 import org.saltslostitems.LostTraderSession;
@@ -77,9 +78,11 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
      */
     @Inject(method = "mobInteract", at = @At("HEAD"), cancellable = true)
     private void saltsLostItems$handleLostItemsTrading(Player player, InteractionHand hand, CallbackInfoReturnable<InteractionResult> cir) {
+        // The server owns the settings. Leave client prediction and fully disabled traders to vanilla.
+        if (player.level().isClientSide() || !LostItemsConfig.hasTraderFeatures()) return;
         WanderingTrader trader = (WanderingTrader) (Object) this;
         if (LostItemsTraderJourneyManager.isDeparting(trader)) {
-            cir.setReturnValue(player.level().isClientSide() ? InteractionResult.SUCCESS : InteractionResult.CONSUME);
+            cir.setReturnValue(InteractionResult.CONSUME);
             return;
         }
 
@@ -90,11 +93,6 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
 
         if (hand == InteractionHand.MAIN_HAND) {
             player.awardStat(Stats.TALKED_TO_VILLAGER);
-        }
-
-        if (player.level().isClientSide()) {
-            cir.setReturnValue(InteractionResult.SUCCESS);
-            return;
         }
 
         if (player instanceof ServerPlayer serverPlayer && LostItemsTradeController.openPreferredScreen(this, serverPlayer)) {

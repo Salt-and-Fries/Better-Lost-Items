@@ -81,7 +81,11 @@ allprojects { proj ->
             if (!archive.startsWith(rootProject.projectDir.canonicalFile.toPath().resolve('.gradle/regression'))) {
                 throw new GradleException('Unexpected archive location')
             }
-            java.nio.file.Files.move(work.toPath(), archive)
+            // Keep Prism's launcher file in place for subsequent runs of this target.
+            java.nio.file.Files.createDirectory(archive)
+            work.listFiles().findAll { it.name != 'eula.txt' }.each { file ->
+                java.nio.file.Files.move(file.toPath(), archive.resolve(file.name))
+            }
             if (!passed) throw new GradleException("Server checks failed. See $archive/logs/latest.log")
         }
         timeout = java.time.Duration.ofSeconds(180)

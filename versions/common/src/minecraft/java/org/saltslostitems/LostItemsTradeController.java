@@ -47,13 +47,13 @@ public final class LostItemsTradeController {
     }
 
     public static boolean openPreferredScreen(LostTraderSession trader, ServerPlayer player) {
-        if (!inRange(player, trader) || trader.getTradingPlayer() != null) {
+        if (!LostItemsConfig.hasTraderFeatures() || !inRange(player, trader) || trader.getTradingPlayer() != null) {
             return false;
         }
 
         LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
         List<LostItemEntry> entries = getLockedMarketEntries(trader, storage);
-        if (entries.isEmpty() && LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) {
+        if (entries.isEmpty() && LostItemsConfig.isRecoveryEnabled() && LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) {
             openRecoveryScreen(player, trader, 0);
         } else {
             openMarket(player, trader, entries);
@@ -66,14 +66,15 @@ public final class LostItemsTradeController {
         if (!(player.containerMenu instanceof MerchantMenu menu) || getTrader(menu) != trader || !isCustomer(player, trader)) {
             return;
         }
-        LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
+        boolean recovery = LostItemsConfig.isRecoveryEnabled();
+        if (!recovery && !(menu instanceof MarketMenu)) return;
         int offers = menu instanceof MarketMenu market ? market.availableOffers() : 0;
-        LostItemsNetworking.sendToPlayer(player, new TraderTabStatePayload(
-                menu.containerId, false, offers, getRecoveryTabCount(storage, player.getUUID())));
+        int count = recovery ? getRecoveryTabCount(LostItemsStorageManager.get(player.level().getServer()), player.getUUID()) : 0;
+        LostItemsNetworking.sendToPlayer(player, new TraderTabStatePayload(menu.containerId, !recovery, offers, count));
     }
 
     public static void handleTabSwitch(ServerPlayer player, boolean recoveryTab) {
-        if (!recoveryTab || !(player.containerMenu instanceof MerchantMenu menu)
+        if (!LostItemsConfig.isRecoveryEnabled() || !recoveryTab || !(player.containerMenu instanceof MerchantMenu menu)
                 || !(getTrader(menu) instanceof LostTraderSession trader)
                 || !isCustomer(player, trader) || !menu.stillValid(player)) {
             return;
@@ -119,7 +120,7 @@ public final class LostItemsTradeController {
     }
 
     private static void openRecoveryScreen(ServerPlayer player, LostTraderSession trader, int marketCount) {
-        if (!inRange(player, trader) || trader.getTradingPlayer() != null) {
+        if (!LostItemsConfig.isRecoveryEnabled() || !inRange(player, trader) || trader.getTradingPlayer() != null) {
             return;
         }
         trader.setTradingPlayer(player);
@@ -162,18 +163,17 @@ public final class LostItemsTradeController {
             return List.of();
         }
 
-        lockMarketSelectionIfNeeded(trader, storage);
-
-        List<UUID> selectionIds = trader.saltsLostItems$getMarketSelectionIds();
-        List<LostItemEntry> selectedEntries = storage.getUnclaimedItems(selectionIds);
-        if (!selectedEntries.isEmpty() || selectionIds.isEmpty() || !storage.hasUnclaimedItems()) {
-            return selectedEntries;
+        if (!trader.saltsLostItems$hasLockedMarketSelection()) {
+            return lockMarketSelection(trader, storage);
         }
-
-        trader.saltsLostItems$setMarketSelectionIds(List.of());
-        trader.saltsLostItems$setLockedMarketSelection(false);
-        lockMarketSelectionIfNeeded(trader, storage);
-        return storage.getUnclaimedItems(trader.saltsLostItems$getMarketSelectionIds());
+        List<UUID> locked = trader.saltsLostItems$getMarketSelectionIds();
+        List<LostItemEntry> selected = storage.refreshMarketItems(locked, marketSeed(trader), MARKET_LIMIT);
+        // Retain stale IDs while stock is empty so we can retry the selection after a restock.
+        if (!selected.isEmpty()) {
+            List<UUID> ids = selected.stream().map(LostItemEntry::id).toList();
+            if (!locked.equals(ids)) trader.saltsLostItems$setMarketSelectionIds(ids);
+        }
+        return selected;
     }
 
     /**
@@ -184,7 +184,9 @@ public final class LostItemsTradeController {
             return;
         }
 
-        lockMarketSelectionIfNeeded(trader, LostItemsStorageManager.get(server));
+        if (!trader.saltsLostItems$hasLockedMarketSelection()) {
+            lockMarketSelection(trader, LostItemsStorageManager.get(server));
+        }
     }
 
     /**
@@ -205,25 +207,15 @@ public final class LostItemsTradeController {
                 + (LostItemsConfig.isFetchEnabled() ? counts.pending() + counts.tracked() : 0);
     }
 
-    /**
-     * Randomly chooses up to eight unique item stacks for one wandering trader.
-     *
-     * <p>The sampling seed is derived from the trader UUID so the selection is stable if the method
-     * is called more than once before entity save data is written.</p>
-     */
-    private static void lockMarketSelectionIfNeeded(LostTraderSession trader, LostItemsStorage storage) {
-        if (!LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) {
-            return;
-        }
+    private static long marketSeed(LostTraderSession trader) {
+        UUID id = trader.saltsLostItems$entity().getUUID();
+        return id.getMostSignificantBits() ^ id.getLeastSignificantBits();
+    }
 
-        if (trader.saltsLostItems$hasLockedMarketSelection()) {
-            return;
-        }
-
-        UUID traderId = trader.saltsLostItems$entity().getUUID();
-        long seed = traderId.getMostSignificantBits() ^ traderId.getLeastSignificantBits();
-        List<UUID> ids = storage.selectMarketItems(seed, MARKET_LIMIT).stream().map(LostItemEntry::id).toList();
-        trader.saltsLostItems$setMarketSelectionIds(ids);
+    private static List<LostItemEntry> lockMarketSelection(LostTraderSession trader, LostItemsStorage storage) {
+        var selected = storage.selectMarketItems(marketSeed(trader), MARKET_LIMIT);
+        trader.saltsLostItems$setMarketSelectionIds(selected.stream().map(LostItemEntry::id).toList());
         trader.saltsLostItems$setLockedMarketSelection(true);
+        return selected;
     }
 }

@@ -57,6 +57,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private EditBox voidPotionField;
     private EditBox voidAmountField;
 
+    private Button recoveryEnabledButton;
     private Button idleDroppedLootTableButton;
     private Button fetchEnabledButton;
     private Button journeyModeButton;
@@ -95,13 +96,19 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
 
         int rowY = 0;
         rowY = this.addSectionLabel("Recovery", rowY);
-        this.paymentItemField = this.addTextField(rowY, "Payment item", this.draft.deathLootPaymentItem, () -> true, "Item ID used to buy all lost death loot.");
+        this.recoveryEnabledButton = this.addToggle(rowY, "Recovery tab", this.draft.recoveryEnabled, () -> true, "When off, the public market lists expired death drops first if enabled.", button -> {
+            this.draft.recoveryEnabled = !this.draft.recoveryEnabled;
+            this.updateWidgetStates();
+            this.refreshValidation();
+        });
         rowY += ROW_HEIGHT;
-        this.paymentAmountField = this.addTextField(rowY, "Payment amount", Integer.toString(this.draft.deathLootPaymentAmount), () -> true, "How many payment items are needed to move all lost loot into retrieved loot.");
+        this.paymentItemField = this.addTextField(rowY, "Payment item", this.draft.deathLootPaymentItem, () -> this.draft.recoveryEnabled, "Item ID used to buy all lost death loot.");
+        rowY += ROW_HEIGHT;
+        this.paymentAmountField = this.addTextField(rowY, "Payment amount", Integer.toString(this.draft.deathLootPaymentAmount), () -> this.draft.recoveryEnabled, "How many payment items are needed to move all lost loot into retrieved loot.");
         rowY += ROW_HEIGHT + 8;
 
         rowY = this.addSectionLabel("Wandering Trader Market", rowY);
-        this.idleDroppedLootTableButton = this.addToggle(rowY, "Idle loot table", this.draft.idleDroppedItemsLootTableEnabled, () -> true, "Allows idle despawned items without a player tag to become wandering trader market offers.", button -> {
+        this.idleDroppedLootTableButton = this.addToggle(rowY, "Public market", this.draft.idleDroppedItemsLootTableEnabled, () -> true, "Turn off both Public market and Recovery for vanilla trades.", button -> {
             this.draft.idleDroppedItemsLootTableEnabled = !this.draft.idleDroppedItemsLootTableEnabled;
             this.updateWidgetStates();
             this.refreshValidation();
@@ -109,53 +116,53 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
         rowY += ROW_HEIGHT + 8;
 
         rowY = this.addSectionLabel("Fetch Journey", rowY);
-        this.fetchEnabledButton = this.addToggle(rowY, "Fetch system", this.draft.fetchEnabled, () -> true, "Allows traders to fetch death drops from unloaded chunks.", button -> {
+        this.fetchEnabledButton = this.addToggle(rowY, "Fetch system", this.draft.fetchEnabled, () -> this.draft.recoveryEnabled, "Allows traders to fetch death drops from unloaded chunks.", button -> {
             this.draft.fetchEnabled = !this.draft.fetchEnabled;
             this.updateWidgetStates();
             this.refreshValidation();
         });
         rowY += ROW_HEIGHT;
-        this.journeyModeButton = this.addButtonRow(rowY, "Journey mode", this.journeyModeText(), () -> this.draft.fetchEnabled, "Choose whether the first fetch slot accepts broad food or one configured item.", button -> {
+        this.journeyModeButton = this.addButtonRow(rowY, "Journey mode", this.journeyModeText(), this::fetchAvailable, "Choose whether the first fetch slot accepts broad food or one configured item.", button -> {
             this.draft.useFoodForJourney = !this.draft.useFoodForJourney;
             this.updateWidgetStates();
             this.refreshValidation();
         });
         rowY += ROW_HEIGHT;
-        this.journeyFoodAmountField = this.addTextField(rowY, "Food amount", Integer.toString(this.draft.journeyFoodAmount), () -> this.draft.fetchEnabled && this.draft.useFoodForJourney, "How many non-raw food items are required for a fetch journey.");
+        this.journeyFoodAmountField = this.addTextField(rowY, "Food amount", Integer.toString(this.draft.journeyFoodAmount), () -> this.fetchAvailable() && this.draft.useFoodForJourney, "How many non-raw food items are required for a fetch journey.");
         rowY += ROW_HEIGHT;
-        this.journeyCustomItemField = this.addTextField(rowY, "Custom item", this.draft.journeyCustomItem, () -> this.draft.fetchEnabled && !this.draft.useFoodForJourney, "Item ID required in the journey slot when custom item mode is selected.");
+        this.journeyCustomItemField = this.addTextField(rowY, "Custom item", this.draft.journeyCustomItem, () -> this.fetchAvailable() && !this.draft.useFoodForJourney, "Item ID required in the journey slot when custom item mode is selected.");
         rowY += ROW_HEIGHT;
-        this.journeyCustomPotionField = this.addTextField(rowY, "Custom potion", this.draft.journeyCustomPotion, () -> this.draft.fetchEnabled && !this.draft.useFoodForJourney, "Potion ID checked only if the custom journey item is a potion.");
+        this.journeyCustomPotionField = this.addTextField(rowY, "Custom potion", this.draft.journeyCustomPotion, () -> this.fetchAvailable() && !this.draft.useFoodForJourney, "Potion ID checked only if the custom journey item is a potion.");
         rowY += ROW_HEIGHT;
-        this.journeyCustomAmountField = this.addTextField(rowY, "Custom amount", Integer.toString(this.draft.journeyCustomAmount), () -> this.draft.fetchEnabled && !this.draft.useFoodForJourney, "How many custom journey items are required for a fetch journey.");
+        this.journeyCustomAmountField = this.addTextField(rowY, "Custom amount", Integer.toString(this.draft.journeyCustomAmount), () -> this.fetchAvailable() && !this.draft.useFoodForJourney, "How many custom journey items are required for a fetch journey.");
         rowY += ROW_HEIGHT + 8;
 
         rowY = this.addSectionLabel("Burned Loot", rowY);
-        this.burnedEnabledButton = this.addToggle(rowY, "Retrievable", this.draft.burnedItemsRetrievable, () -> this.draft.fetchEnabled, "Allows fire/lava-destroyed death loot to be recovered with an extra fetch supply.", button -> {
+        this.burnedEnabledButton = this.addToggle(rowY, "Retrievable", this.draft.burnedItemsRetrievable, this::fetchAvailable, "Allows fire/lava-destroyed death loot to be recovered with an extra fetch supply.", button -> {
             this.draft.burnedItemsRetrievable = !this.draft.burnedItemsRetrievable;
             this.updateWidgetStates();
             this.refreshValidation();
         });
         rowY += ROW_HEIGHT;
-        this.burnedItemField = this.addTextField(rowY, "Fetch item", this.draft.burnedFetchItem, () -> this.draft.fetchEnabled && this.draft.burnedItemsRetrievable, "Item ID required to include burned loot in a fetch journey.");
+        this.burnedItemField = this.addTextField(rowY, "Fetch item", this.draft.burnedFetchItem, () -> this.fetchAvailable() && this.draft.burnedItemsRetrievable, "Item ID required to include burned loot in a fetch journey.");
         rowY += ROW_HEIGHT;
-        this.burnedPotionField = this.addTextField(rowY, "Potion type", this.draft.burnedFetchPotion, () -> this.draft.fetchEnabled && this.draft.burnedItemsRetrievable, "Potion ID checked only if the burned fetch item is a potion.");
+        this.burnedPotionField = this.addTextField(rowY, "Potion type", this.draft.burnedFetchPotion, () -> this.fetchAvailable() && this.draft.burnedItemsRetrievable, "Potion ID checked only if the burned fetch item is a potion.");
         rowY += ROW_HEIGHT;
-        this.burnedAmountField = this.addTextField(rowY, "Item amount", Integer.toString(this.draft.burnedFetchAmount), () -> this.draft.fetchEnabled && this.draft.burnedItemsRetrievable, "How many burned fetch items are required.");
+        this.burnedAmountField = this.addTextField(rowY, "Item amount", Integer.toString(this.draft.burnedFetchAmount), () -> this.fetchAvailable() && this.draft.burnedItemsRetrievable, "How many burned fetch items are required.");
         rowY += ROW_HEIGHT + 8;
 
         rowY = this.addSectionLabel("Void Loot", rowY);
-        this.voidEnabledButton = this.addToggle(rowY, "Retrievable", this.draft.voidLostItemsRetrievable, () -> this.draft.fetchEnabled, "Allows void-deleted death loot to be recovered with an extra fetch supply.", button -> {
+        this.voidEnabledButton = this.addToggle(rowY, "Retrievable", this.draft.voidLostItemsRetrievable, this::fetchAvailable, "Allows void-deleted death loot to be recovered with an extra fetch supply.", button -> {
             this.draft.voidLostItemsRetrievable = !this.draft.voidLostItemsRetrievable;
             this.updateWidgetStates();
             this.refreshValidation();
         });
         rowY += ROW_HEIGHT;
-        this.voidItemField = this.addTextField(rowY, "Fetch item", this.draft.voidFetchItem, () -> this.draft.fetchEnabled && this.draft.voidLostItemsRetrievable, "Item ID required to include void loot in a fetch journey.");
+        this.voidItemField = this.addTextField(rowY, "Fetch item", this.draft.voidFetchItem, () -> this.fetchAvailable() && this.draft.voidLostItemsRetrievable, "Item ID required to include void loot in a fetch journey.");
         rowY += ROW_HEIGHT;
-        this.voidPotionField = this.addTextField(rowY, "Potion type", this.draft.voidFetchPotion, () -> this.draft.fetchEnabled && this.draft.voidLostItemsRetrievable, "Potion ID checked only if the void fetch item is a potion.");
+        this.voidPotionField = this.addTextField(rowY, "Potion type", this.draft.voidFetchPotion, () -> this.fetchAvailable() && this.draft.voidLostItemsRetrievable, "Potion ID checked only if the void fetch item is a potion.");
         rowY += ROW_HEIGHT;
-        this.voidAmountField = this.addTextField(rowY, "Item amount", Integer.toString(this.draft.voidFetchAmount), () -> this.draft.fetchEnabled && this.draft.voidLostItemsRetrievable, "How many void fetch items are required.");
+        this.voidAmountField = this.addTextField(rowY, "Item amount", Integer.toString(this.draft.voidFetchAmount), () -> this.fetchAvailable() && this.draft.voidLostItemsRetrievable, "How many void fetch items are required.");
         rowY += ROW_HEIGHT;
 
         this.contentHeight = rowY;
@@ -320,10 +327,15 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
         return button;
     }
 
+    private boolean fetchAvailable() {
+        return this.draft.recoveryEnabled && this.draft.fetchEnabled;
+    }
+
     /**
      * Applies active/inactive states after toggles or scrolling change.
      */
     private void updateWidgetStates() {
+        this.recoveryEnabledButton.setMessage(this.enabledText(this.draft.recoveryEnabled));
         this.idleDroppedLootTableButton.setMessage(this.enabledText(this.draft.idleDroppedItemsLootTableEnabled));
         this.fetchEnabledButton.setMessage(this.enabledText(this.draft.fetchEnabled));
         this.journeyModeButton.setMessage(this.journeyModeText());
@@ -363,6 +375,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private void copyConfigValues(LostItemsConfig.ConfigData source, LostItemsConfig.ConfigData target) {
         target.deathLootPaymentItem = source.deathLootPaymentItem;
         target.deathLootPaymentAmount = source.deathLootPaymentAmount;
+        target.recoveryEnabled = source.recoveryEnabled;
         target.idleDroppedItemsLootTableEnabled = source.idleDroppedItemsLootTableEnabled;
         target.fetchEnabled = source.fetchEnabled;
         target.useFoodForJourney = source.useFoodForJourney;
@@ -465,18 +478,13 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
         LostItemsConfig.ConfigData config = this.draft.copy();
         config.deathLootPaymentItem = this.normalizedText(this.paymentItemField);
         config.deathLootPaymentAmount = this.parseAmount(this.paymentAmountField);
-        config.idleDroppedItemsLootTableEnabled = this.draft.idleDroppedItemsLootTableEnabled;
-        config.fetchEnabled = this.draft.fetchEnabled;
-        config.useFoodForJourney = this.draft.useFoodForJourney;
         config.journeyFoodAmount = this.parseAmount(this.journeyFoodAmountField);
         config.journeyCustomItem = this.normalizedText(this.journeyCustomItemField);
         config.journeyCustomPotion = this.normalizedText(this.journeyCustomPotionField);
         config.journeyCustomAmount = this.parseAmount(this.journeyCustomAmountField);
-        config.burnedItemsRetrievable = this.draft.burnedItemsRetrievable;
         config.burnedFetchItem = this.normalizedText(this.burnedItemField);
         config.burnedFetchPotion = this.normalizedText(this.burnedPotionField);
         config.burnedFetchAmount = this.parseAmount(this.burnedAmountField);
-        config.voidLostItemsRetrievable = this.draft.voidLostItemsRetrievable;
         config.voidFetchItem = this.normalizedText(this.voidItemField);
         config.voidFetchPotion = this.normalizedText(this.voidPotionField);
         config.voidFetchAmount = this.parseAmount(this.voidAmountField);

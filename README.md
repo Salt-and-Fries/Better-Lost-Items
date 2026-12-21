@@ -11,14 +11,14 @@ Salt's Lost Items adds two big ideas:
 - Unclaimed despawned items become wandering trader stock.
 - Player death loot can be recovered later through a custom wandering trader tab.
 
-That means random world drops can reappear in trader markets, while items you personally lost after dying are kept in your own recovery cache.
+By default, random world drops can reappear in trader markets and your own death drops stay private. Administrators can [configure the two features independently](#trader-settings).
 
 ## Features
 
 - Tracks unlabeled despawned items and saves them to a server/world file.
 - Adds up to 8 lost-world-item trades to wandering traders.
 - Removes public lost-item trades permanently after purchase.
-- Keeps each wandering trader's market offers stable after they spawn.
+- Keeps a trader's selection stable during a trade. New priority stock can appear when you reopen the market.
 - Prevents duplicate item offers in the same trader market.
 - Merges stackable unclaimed items so one item type does not flood the trade menu.
 - Tags items dropped from player deaths with that player's UUID.
@@ -41,7 +41,9 @@ That means random world drops can reappear in trader markets, while items you pe
 
 ## Wandering Trader Market
 
-When normal, unlabeled items despawn, they are saved into the public unclaimed pool.
+With **Public market** enabled, ordinary items that despawn enter a shared pool. If **Recovery tab** is off, death drops that time out also enter this pool. Anyone can buy them at normal market prices.
+
+Traders list up to eight distinct offers. Death drops take the first slots, even on an existing trader the next time you open the market. If there are more than eight distinct death drops, each trader picks a sample. An ordinary stack of the same item stays separate and can be offered once the priority stock sells out.
 
 Wandering traders can then offer those items as trades. These are priced based on the item's rough value, including things like rarity, enchantments, durability, custom names, and stack size.
 
@@ -49,7 +51,7 @@ Several traders can offer the same stock. The first successful purchase takes th
 
 ## Death Loot Recovery
 
-When a player dies, the items dropped from that death are tagged as belonging to that player.
+With **Recovery tab** enabled, items dropped on death belong to that player.
 
 If those items despawn, they go to **Lost Loot**. Cactus damage also goes directly to Lost Loot. On 1.20.1, a recoverable shulker box or bundle retains its contents inside the recovered container.
 
@@ -74,11 +76,23 @@ config/salts_lost_items.json
 
 Join a world with administrator permission (level 3 or 4) to edit settings. On Forge or NeoForge, open the mod list in game and select Salt's Lost Items. On Fabric, run `/saltslostitems`. The editor closes if you lose administrator permission. Changes apply locally. For multiplayer, edit the dedicated server’s file and restart the server. Each recovery menu uses the server’s prices, supplies and enabled features. Your client’s settings stay local.
 
-Configurable options include:
+### Trader settings
+
+Both switches default to on. **Recovery tab** uses `recovery_enabled` in the JSON file. **Public market** was called **Idle loot table** and keeps the existing key `idle_dropped_items_loot_table_enabled`.
+
+| Public market | Recovery tab | What the trader offers | Where timed-out death drops go |
+| --- | --- | --- | --- |
+| On | On | Public trades and private Recovery. An empty market opens Recovery first. | The owner's Lost Loot |
+| On | Off | Public trades without tabs, or vanilla trades when the selection is empty | Public stock, listed first |
+| Off | On | Vanilla trades with a Recovery tab | The owner's Lost Loot |
+| Off | Off | Vanilla trading without mod tabs or extra recovery spawns | They disappear as in vanilla |
+
+The settings in effect when an item despawns determine where it goes. Disabling Recovery preserves existing private loot and pauses paid fetches until Recovery is enabled again. Fire, lava, cactus and void destruction follow vanilla behavior while Recovery is off. Disabling the market preserves existing public stock and stops new public captures.
+
+### Payment and fetch settings
 
 - The item used to pay for death-loot recovery.
 - The amount required for death-loot recovery.
-- Whether idle despawned items without a player tag can become wandering trader market offers.
 - Whether the fetch system is enabled.
 - Whether fetch uses food or a custom item for journey supplies.
 - The custom journey item, potion type, and amount.
@@ -91,7 +105,7 @@ A successful screen edit applies immediately. Reopen a recovery menu after chang
 
 ## Commands
 
-The following commands require administrator permission (level 3 or 4) or the server console. Regular players can still use the Market and Recovery tabs.
+The following commands require administrator permission (level 3 or 4) or the server console. Regular players can use the trading and recovery features enabled by the server.
 
 ```text
 /deathlootcache <player> clear

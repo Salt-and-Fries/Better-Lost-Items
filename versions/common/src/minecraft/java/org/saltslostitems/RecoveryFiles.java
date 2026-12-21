@@ -135,7 +135,11 @@ final class RecoveryFiles {
         JsonArray entries = array.getAsJsonArray();
         for (JsonElement raw : entries) {
             JsonObject entry = raw.getAsJsonObject();
-            onlyFields(entry, Set.of("id", "item"));
+            onlyFields(entry, Set.of("id", "item", "death_drop"));
+            if (entry.has("death_drop")) {
+                require(entry.get("death_drop").isJsonPrimitive() && entry.getAsJsonPrimitive("death_drop").isBoolean(),
+                        "Invalid death drop flag");
+            }
             JsonObject source = entry.getAsJsonObject("item");
             int from = version == 0 ? inferVersion(source) : version;
             require(from <= CURRENT, "Downgrading item data is unsupported");

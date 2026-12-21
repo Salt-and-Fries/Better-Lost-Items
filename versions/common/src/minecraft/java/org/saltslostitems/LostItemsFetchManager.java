@@ -51,6 +51,11 @@ public final class LostItemsFetchManager {
             return;
         }
 
+        if (!LostItemsConfig.isRecoveryEnabled()) {
+            // Release transient tickets. Paid plans remain in storage for the next enabled tick.
+            releaseJobs();
+            return;
+        }
         for (UUID playerId : List.copyOf(ACTIVE_JOBS.keySet())) {
             ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             if (player != null) {
@@ -84,6 +89,10 @@ public final class LostItemsFetchManager {
     }
 
     public static void onServerStopping() {
+        releaseJobs();
+    }
+
+    private static void releaseJobs() {
         for (FetchJob job : ACTIVE_JOBS.values()) {
             job.release();
         }

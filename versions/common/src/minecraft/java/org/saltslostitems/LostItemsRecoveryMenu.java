@@ -457,7 +457,7 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     @Override
     public boolean stillValid(Player player) {
         if (player.level().isClientSide()) return true;
-        return player == serverPlayer && rules == LostItemsConfig.rules()
+        return player == serverPlayer && rules.isRecoveryEnabled() && rules == LostItemsConfig.rules()
                 && player.level().getEntity(traderEntityId) instanceof LostTraderSession trader
                 && LostItemsTradeController.isCustomer(serverPlayer, trader);
     }

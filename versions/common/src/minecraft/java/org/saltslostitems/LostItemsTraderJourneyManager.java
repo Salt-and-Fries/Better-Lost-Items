@@ -33,12 +33,12 @@ public final class LostItemsTraderJourneyManager {
     private static final long DAY_LENGTH = 24_000L;
 
     private static final Map<UUID, SpawnCheck> SPAWN_CHECKS = new HashMap<>();
-    // The local client can also ask whether a trader is leaving during mobInteract.
     private static final Map<UUID, Departure> DEPARTURES = new ConcurrentHashMap<>();
 
     private LostItemsTraderJourneyManager() {}
 
     public static void scheduleRespawnTraderCheck(ServerPlayer player) {
+        if (!LostItemsConfig.isRecoveryEnabled()) return;
         SPAWN_CHECKS.put(player.getUUID(), new SpawnCheck(20, SPAWN_RETRIES));
     }
 
@@ -96,6 +96,12 @@ public final class LostItemsTraderJourneyManager {
     }
 
     public static void tick(MinecraftServer server) {
+        if (!LostItemsConfig.isRecoveryEnabled()) {
+            SPAWN_CHECKS.clear();
+            DEPARTURES.values().forEach(LostItemsTraderJourneyManager::stopDeparture);
+            DEPARTURES.clear();
+            return;
+        }
         tickSpawnChecks(server);
         tickDepartures(server);
         // Polling once per second also bounds retries if storage isn't writable.
@@ -165,13 +171,17 @@ public final class LostItemsTraderJourneyManager {
             if (!departure.playerId().equals(playerId)) {
                 return false;
             }
-            var trader = WorldAccess.trader(departure.entity());
-            if (trader != null && trader.isAlive()) {
-                trader.getNavigation().stop();
-                trader.setWanderTarget(trader.blockPosition());
-            }
+            stopDeparture(departure);
             return true;
         });
+    }
+
+    private static void stopDeparture(Departure departure) {
+        var trader = WorldAccess.trader(departure.entity());
+        if (trader != null && trader.isAlive()) {
+            trader.getNavigation().stop();
+            trader.setWanderTarget(trader.blockPosition());
+        }
     }
 
     private static void tickDepartures(MinecraftServer server) {

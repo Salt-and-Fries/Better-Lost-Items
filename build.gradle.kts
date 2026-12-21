@@ -219,7 +219,7 @@ val verifyModJars = tasks.register("verifyModJars") {
                 for (entry in entries) {
                     check(jar.getEntry(entry) != null) { "$name is missing $entry" }
                 }
-                val fixtures = listOf("ServerChecks", "MarketChecks", "StorageChecks", "FetchChecks", "ContainerChecks", "TestInput")
+                val fixtures = listOf("ServerChecks", "MarketChecks", "ModeChecks", "StorageChecks", "FetchChecks", "ContainerChecks", "TestInput")
                 for (fixture in fixtures) {
                     check(jar.getEntry("$base/$fixture.class") == null) { "$name contains test class $fixture" }
                 }

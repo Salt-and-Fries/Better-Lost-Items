@@ -13,8 +13,8 @@ public final class ItemTracking {
     private ItemTracking() {}
 
     public static boolean isRecoverable(DamageSource source) {
-        return source.is(DamageTypeTags.IS_FIRE) || source.is(DamageTypes.LAVA)
-                || source.is(DamageTypes.FELL_OUT_OF_WORLD) || source.is(DamageTypes.CACTUS);
+        return LostItemsConfig.isRecoveryEnabled() && (source.is(DamageTypeTags.IS_FIRE) || source.is(DamageTypes.LAVA)
+                || source.is(DamageTypes.FELL_OUT_OF_WORLD) || source.is(DamageTypes.CACTUS));
     }
 
     public static boolean destroyed(ItemEntity item, DamageSource source) {

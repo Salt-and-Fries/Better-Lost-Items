@@ -31,6 +31,7 @@ public final class ServerChecks {
         try {
             LostItemsNetworking.registerServer((player, packet) -> {});
             MarketChecks.run(server, TestInput.player(server, "Buyer1"), TestInput.player(server, "Buyer2"));
+            ModeChecks.run(server, TestInput.player(server, "Modes"));
             recovery(server, TestInput.player(server, "Recovery"));
             largeTraderIds(server, TestInput.player(server, "TabSwitch"));
             entities(server, TestInput.player(server, "Drops"));

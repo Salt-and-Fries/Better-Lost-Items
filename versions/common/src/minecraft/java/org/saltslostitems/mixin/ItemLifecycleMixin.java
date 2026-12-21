@@ -51,6 +51,7 @@ public abstract class ItemLifecycleMixin implements TrackedItemEntity {
 
     @Inject(method = "tryToMerge", at = @At("HEAD"), cancellable = true)
     private void saltsLostItems$checkOwnership(ItemEntity candidate, CallbackInfo ci) {
+        if (!LostItemsConfig.hasTraderFeatures()) return;
         TrackedItemEntity other = (TrackedItemEntity) candidate;
         if (saltsLostItems$cosmetic || other.saltsLostItems$isCosmetic()
                 || !Objects.equals(saltsLostItems$owner, other.saltsLostItems$getOwnerId())
@@ -74,10 +75,13 @@ public abstract class ItemLifecycleMixin implements TrackedItemEntity {
         ItemEntity item = (ItemEntity) (Object) this;
         if (item.isRemoved() || saltsLostItems$cosmetic || item.getItem().isEmpty()
                 || !(item.level() instanceof ServerLevel level)) return;
+        boolean recover = saltsLostItems$owner != null && LostItemsConfig.isRecoveryEnabled();
+        if (!recover && !LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) return;
+
         LostItemsStorage data = LostItemsStorageManager.get(level.getServer());
-        boolean saved = saltsLostItems$owner == null
-                ? !LostItemsConfig.isIdleDroppedItemsLootTableEnabled() || data.addUnclaimed(item.getItem(), item.getUUID())
-                : data.addPlayerLostItem(saltsLostItems$owner, item.getItem(), item.getUUID());
+        boolean saved = recover
+                ? data.addPlayerLostItem(saltsLostItems$owner, item.getItem(), item.getUUID())
+                : data.addUnclaimed(item.getItem(), item.getUUID(), saltsLostItems$owner != null);
         if (!saved) ci.cancel();
     }
 
@@ -86,6 +90,13 @@ public abstract class ItemLifecycleMixin implements TrackedItemEntity {
         ItemEntity item = (ItemEntity) (Object) this;
         if (saltsLostItems$owner == null || saltsLostItems$cosmetic || item.isRemoved()
                 || !(item.level() instanceof ServerLevel level)) return;
+        if (!LostItemsConfig.isRecoveryEnabled()) {
+            if (saltsLostItems$tracked != null) {
+                ItemTracking.untrack(level, item, saltsLostItems$owner, saltsLostItems$tracked);
+                saltsLostItems$tracked = null;
+            }
+            return;
+        }
         ChunkPos chunk = item.chunkPosition();
         if (chunk.equals(saltsLostItems$tracked)) return;
         if (saltsLostItems$tracked != null) ItemTracking.untrack(level, item, saltsLostItems$owner, saltsLostItems$tracked);

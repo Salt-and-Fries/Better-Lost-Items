@@ -53,7 +53,6 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
         this.saltsLostItems$recoveryButton = null;
         TraderTabStatePayload state = LostItemsClientState.get(this.saltsLostItems$getContainerId());
         if (state != null) {
-            this.saltsLostItems$ensureButtons();
             this.saltsLostItems$applyTabState(state);
         }
 
@@ -77,7 +76,6 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
             return;
         }
 
-        this.saltsLostItems$ensureButtons();
         // An update to another player's stock or to a recovery badge shouldn't
         // move the current customer's selection onto a different recipe.
         int size = this.getMenu().getOffers().size();
@@ -87,6 +85,8 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
             this.getMenu().setSelectionHint(0);
         }
 
+        if (state.recoveryHidden()) return;
+        this.saltsLostItems$ensureButtons();
         this.saltsLostItems$marketButton.setSelected(true);
         this.saltsLostItems$marketButton.setTooltipMessage(Component.literal("Market (" + state.marketCount() + ")"));
         this.saltsLostItems$marketButton.active = false;

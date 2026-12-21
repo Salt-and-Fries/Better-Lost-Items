@@ -75,8 +75,12 @@ public final class RecoveryRules {
         return new ItemStack(deathLootPaymentItem());
     }
 
+    public boolean isRecoveryEnabled() {
+        return config.recoveryEnabled;
+    }
+
     /**
-     * @return whether unowned despawned items should populate wandering trader market offers
+     * @return whether the wandering trader's public market is enabled
      */
     public boolean isIdleDroppedItemsLootTableEnabled() {
         return config.idleDroppedItemsLootTableEnabled;
@@ -93,7 +97,7 @@ public final class RecoveryRules {
      * @return whether the wandering-trader fetch/journey system is enabled at all
      */
     public boolean isFetchEnabled() {
-        return config.fetchEnabled;
+        return isRecoveryEnabled() && config.fetchEnabled;
     }
 
     /**

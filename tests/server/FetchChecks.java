@@ -53,6 +53,24 @@ public final class FetchChecks {
             check(!untouched.isRemoved() && storage.counts(other).pending() == 0 && !LostItemsFetchManager.isFetchActive(other),
                     "cancel and clear during loading");
 
+            // Turning off Recovery pauses a paid journey without consuming items or losing supplies.
+            var original = LostItemsConfig.copy();
+            try {
+                var paused = original.copy();
+                paused.recoveryEnabled = false;
+                check(LostItemsConfig.apply(paused), "pause recovery");
+                LostItemsFetchManager.tick(server);
+                LostItemsTraderJourneyManager.tick(server);
+                check(!LostItemsFetchManager.isFetchActive(id) && !LostItemsTraderJourneyManager.isDeparting(trader)
+                        && !first.isRemoved() && storage.getFetchPlan(id).supplies().size() == 3
+                        && storage.counts(id).pending() == 2, "paused journey changed stock or kept trader busy");
+            } finally {
+                check(LostItemsConfig.apply(original), "restore recovery");
+            }
+            LostItemsTraderJourneyManager.tickFetchReturn(player, 0L, level.getGameTime());
+            check(LostItemsFetchManager.isFetchActive(id), "paid journey did not resume");
+            LostItemsFetchManager.tickPlayer(player);
+
             // Neither synthetic player is connected. The production tick should release the lease.
             LostItemsFetchManager.tick(server);
             check(!LostItemsFetchManager.isFetchActive(id), "logout releases active worker");

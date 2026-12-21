@@ -2,6 +2,8 @@
 
 ## 1.4 recovery, market and version support
 
+- Added a Recovery tab switch, enabled by default. Turning off both Recovery and Public market restores vanilla wandering trader interactions.
+- With only Public market enabled, death drops that time out become public offers and appear before ordinary stock. Existing private loot stays private and public prices are unchanged.
 - Added Fabric and NeoForge for Minecraft 26.2, 26.3, 26.4 and 26.4.1. The two 26.4 releases share one 26.4.x JAR per loader.
 - Updated the build to Prism 0.7.1 and Gradle 9.9.4. The mod remains at version 1.4.
 - Recovery files use the running Minecraft patch’s data version, so the shared JAR can upgrade saved items from 26.4 to 26.4.1.

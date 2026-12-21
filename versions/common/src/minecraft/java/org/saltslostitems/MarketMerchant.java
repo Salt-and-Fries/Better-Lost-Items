@@ -20,6 +20,7 @@ import java.util.UUID;
 final class MarketMerchant implements Merchant {
     final ServerPlayer customer;
     final LostTraderSession trader;
+    private final boolean recoveryEnabled = LostItemsConfig.isRecoveryEnabled();
     private final MerchantOffers offers = new MerchantOffers();
     private final Map<MerchantOffer, UUID> entries = new IdentityHashMap<>();
 
@@ -71,6 +72,7 @@ final class MarketMerchant implements Merchant {
     // Part of Merchant on newer versions, called by MarketMenu on all versions.
     public boolean stillValid(Player player) {
         return player == customer && LostItemsConfig.isIdleDroppedItemsLootTableEnabled()
+                && recoveryEnabled == LostItemsConfig.isRecoveryEnabled()
                 && LostItemsTradeController.isCustomer(customer, trader);
     }
 

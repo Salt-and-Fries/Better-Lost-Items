@@ -66,6 +66,11 @@ public final class LostItemsConfig {
         return new RecoveryRules(GSON.fromJson(json, ConfigData.class));
     }
 
+    public static boolean isRecoveryEnabled() { return rules.isRecoveryEnabled(); }
+    public static boolean hasTraderFeatures() {
+        RecoveryRules current = rules;
+        return current.isRecoveryEnabled() || current.isIdleDroppedItemsLootTableEnabled();
+    }
     public static boolean isFetchEnabled() { return rules.isFetchEnabled(); }
     public static boolean isBurnedFetchEnabled() { return rules.isBurnedFetchEnabled(); }
     public static boolean isVoidFetchEnabled() { return rules.isVoidFetchEnabled(); }
@@ -98,6 +103,9 @@ public final class LostItemsConfig {
      * fields directly.</p>
      */
     public static final class ConfigData {
+        @SerializedName("recovery_enabled")
+        public boolean recoveryEnabled = true;
+
         @SerializedName("death_loot_payment_item")
         public String deathLootPaymentItem = "minecraft:emerald";
 
@@ -156,6 +164,7 @@ public final class LostItemsConfig {
          */
         public ConfigData copy() {
             ConfigData copy = new ConfigData();
+            copy.recoveryEnabled = this.recoveryEnabled;
             copy.deathLootPaymentItem = this.deathLootPaymentItem;
             copy.deathLootPaymentAmount = this.deathLootPaymentAmount;
             copy.idleDroppedItemsLootTableEnabled = this.idleDroppedItemsLootTableEnabled;
