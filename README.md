@@ -24,7 +24,7 @@ By default, random world drops can reappear in trader markets and your own death
 - Tags items dropped from player deaths with that player's UUID.
 - Saves despawned player death drops to that player's personal lost-loot cache.
 - Adds a custom wandering trader recovery tab for player death loot.
-- Lets players pay one flat configured cost to move all lost death loot into retrieved loot.
+- Charges one price for all current Lost Loot. Dynamic pricing is on by default, with an optional fixed fee.
 - Lets players pick up retrieved stacks, split them or swap them into an empty hotbar or offhand slot.
 - Supports shift-clicking retrieved loot into the player inventory.
 - Keeps death-loot stacks separate so multiple stacks of the same item are all recoverable.
@@ -45,9 +45,21 @@ With **Public market** enabled, ordinary items that despawn enter a shared pool.
 
 Traders list up to eight distinct offers. Death drops take the first slots, even on an existing trader the next time you open the market. If there are more than eight distinct death drops, each trader picks a sample. An ordinary stack of the same item stays separate and can be offered once the priority stock sells out.
 
-Wandering traders can then offer those items as trades. These are priced based on the item's rough value, including things like rarity, enchantments, durability, custom names, and stack size.
+A trader sells each item variant once. The quantity stays **locked to the trader** across closing the window, switching tabs and saving the world. For example, a trader offering 4 bones from a stack of 64 sells just those 4. The remaining 60 stay available to other traders. Restocking the same item does not reset a purchase.
 
-Several traders can offer the same stock. The first successful purchase takes the items from the shared pool. The server checks the whole result fits before it charges the player. Click or shift-click to buy. Change stays in the payment slot until you take it or close the menu. Ordinary wandering trader offers keep their own uses and autofill behavior.
+| Example | Usual quantity per offer |
+| --- | --- |
+| Cobblestone | 16–32 |
+| Logs, coal | 8–12 |
+| Rotten flesh | 6–8 |
+| Bones, string, gunpowder | 2–4 |
+| Iron or gold ingots | 3–6 |
+| Diamonds, ender pearls | 1–2 |
+| Tools, armor, enchanted books | 1 |
+
+The trader charges for the quantity actually available. Material, equipment attributes, condition, useful enchantments and standard container contents affect prices. Names and curses add no premium. At 24 and 32 points of value, one and then two diamonds replace 8 emeralds each in the second slot. A new diamond pickaxe costs 12 emeralds. With Efficiency V, Unbreaking III and Mending it costs 18 emeralds and 1 diamond. Automatic prices top out at 64 emeralds and 2 diamonds.
+
+Click or shift-click to buy. The server checks both payments, current stock and room for the whole result before completing the sale. Change stays in the payment slots until you take it or close the window. Ordinary wandering trader offers keep their own uses and autofill behavior.
 
 ## Death Loot Recovery
 
@@ -55,7 +67,7 @@ With **Recovery tab** enabled, items dropped on death belong to that player.
 
 If those items despawn, they go to **Lost Loot**. Cactus damage also goes directly to Lost Loot. On 1.20.1, a recoverable shulker box or bundle retains its contents inside the recovered container.
 
-Pay the displayed cost once to move all current Lost Loot to **Retrieved Loot**. The default price is 10 emeralds. Click to take a stack, right-click with an empty cursor for half, shift-click to move what fits, or swap into an empty hotbar or offhand slot. Take bundles into your inventory before editing their contents.
+Pay the displayed cost once to move all current Lost Loot to **Retrieved Loot**. The server shows one total, normally **5–64 emeralds**. It includes every page of Lost Loot. You never pay again for items in Retrieved Loot. If more loot arrives, review the updated price before clicking again. Click to take a stack, right-click with an empty cursor for half, shift-click to move what fits, or swap into an empty hotbar or offhand slot. Take bundles into your inventory before editing their contents.
 
 ## Fetch Journeys
 
@@ -89,10 +101,53 @@ Both switches default to on. **Recovery tab** uses `recovery_enabled` in the JSO
 
 The settings in effect when an item despawns determine where it goes. Disabling Recovery preserves existing private loot and pauses paid fetches until Recovery is enabled again. Fire, lava, cactus and void destruction follow vanilla behavior while Recovery is off. Disabling the market preserves existing public stock and stops new public captures.
 
-### Payment and fetch settings
+### Recovery pricing
 
-- The item used to pay for death-loot recovery.
-- The amount required for death-loot recovery.
+In `config/salts_lost_items.json`, `dynamic_recovery_cost` defaults to `true`, including for older configs without this key. Switch it off to use the saved `death_loot_payment_amount` (default 10). Both modes use `death_loot_payment_item` (default emeralds). The payment must fit one slot.
+
+The minimum is also the base fee. Add the value of each unredeemed item, multiply once, round to the nearest whole item and clamp to the configured range. Ordinary building blocks contribute at most 3 emeralds combined. A shulker box costs 1 plus its contents. Dropped resources count by quantity, including compressed blocks.
+
+| Server setting | Default | Effect |
+| --- | --- | --- |
+| `minimum_recovery_cost` | 5 | Base fee and lower limit |
+| `maximum_recovery_cost` | 64 | Upper limit |
+| `recovery_cost_multiplier` | 1.0 | Scale the total before rounding and limits |
+| `include_container_contents` | true | Include standard shulkers, bundles and compatible modded storage |
+| `account_for_durability` | true | Worn gear gets up to a 25% discount |
+| `account_for_enchantments` | true | Useful enchantments add at most 1 per item |
+
+With defaults, 36 stacks of cobblestone cost 8 emeralds. Four pieces of iron armor, four iron tools and 24 stacks of cobblestone cost 14. Eight fresh netherite pieces cost 33, or 50 with an empty shulker and 64 diamonds.
+
+### Modded items and custom prices
+
+The server reads `config/salts_lost_items/item_prices.json` at startup. The file starts with empty `items`, `tags` and `blacklist` sections. Exact registry IDs override the first matching tag rule in file order. Each winning entry supplies the entire rule. Automatic pricing handles unspecified fields using recognized materials, common `c:` and `forge:` tags, combat and tool attributes, then rarity.
+
+```json
+{
+  "items": {
+    "minecraft:bone": { "min_trade_amount": 2, "max_trade_amount": 4 },
+    "examplemod:alloy": { "emeralds": 6, "quantity": 2, "recovery_cost": 1 },
+    "examplemod:staff": {
+      "emeralds": 24,
+      "secondary_item": "minecraft:diamond",
+      "secondary_amount": 2
+    }
+  },
+  "tags": {
+    "c:ingots/steel": { "emeralds": 4, "quantity": 8 }
+  },
+  "blacklist": ["examplemod:creative_cell", "#examplemod:unobtainable"]
+}
+```
+
+- `quantity` is the reference quantity for `emeralds` and `recovery_cost` (default 1). An explicit quantity fixes the lot size unless a trade range is supplied. Short lots scale the primary price up to the next whole emerald.
+- `emeralds` sets the public price directly. `secondary_item` and `secondary_amount` specify an additional payment per offer. The secondary item must be registered, fit one slot and differ from both emeralds and the result. A missing optional mod currency disables that offer.
+- `recovery_cost` sets a separate contribution to the private fee. Container contents are counted independently. Public blacklists do not prevent private recovery.
+- Emeralds, emerald blocks and certain creative-only blocks are excluded from public trading. Blacklisted public drops expire normally. Previously stored stacks are filtered at selection time.
+- Standard container components, bundles and legacy inventory tags are readable. Proprietary storage and energy systems need mod-specific support or a manual price. Inspections stop after four levels, 256 contained stacks per offer or 4,096 across a recovery. Exceeding the budget prices the contents at the cap.
+
+### Fetch settings
+
 - Whether the fetch system is enabled.
 - Whether fetch uses food or a custom item for journey supplies.
 - The custom journey item, potion type, and amount.

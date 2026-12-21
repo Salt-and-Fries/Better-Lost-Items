@@ -26,6 +26,7 @@ abstract class MarketMenu extends MerchantMenu {
 
     private final MarketMerchant market;
     private final MerchantContainer inputs;
+    private int selectedIndex;
 
     MarketMenu(int id, Inventory inventory, MarketMerchant market) {
         super(id, inventory, market);
@@ -52,6 +53,12 @@ abstract class MarketMenu extends MerchantMenu {
         return market.stillValid(player);
     }
 
+    @Override
+    public void setSelectionHint(int index) {
+        selectedIndex = index;
+        super.setSelectionHint(index);
+    }
+
     /** Only public offers use exact autofill. Regular wandering-trader purchases are vanilla. */
     @Override
     public void tryMoveItems(int index) {
@@ -59,9 +66,16 @@ abstract class MarketMenu extends MerchantMenu {
             return;
         }
         MerchantOffer offer = market.getOffers().get(index);
-        if (offer.isOutOfStock()) {
-            return;
+        if (!offer.isOutOfStock()) {
+            setSelectionHint(index);
+            autofill(offer);
         }
+        // Vanilla predicts full payment stacks on the client. A failed or repeated
+        // autofill can leave every server slot unchanged, so a delta would be empty.
+        sendAllDataToRemote();
+    }
+
+    private void autofill(MerchantOffer offer) {
         for (int payment = 0; payment < RESULT_SLOT; payment++) {
             ItemStack previous = inputs.getItem(payment);
             if (!previous.isEmpty()) {
@@ -72,8 +86,25 @@ abstract class MarketMenu extends MerchantMenu {
                 }
             }
         }
-        fillPayment(0, offer.getCostA());
-        fillPayment(1, offer.getCostB());
+        ItemStack first = offer.getCostA();
+        ItemStack second = offer.getCostB();
+        // With hint zero vanilla tries every matching recipe. A partial deposit could
+        // select an unrelated, cheaper offer if the buyer lacks the second currency.
+        if (!canFill(first) || !canFill(second)) return;
+        fillPayment(0, first);
+        fillPayment(1, second);
+    }
+
+    private boolean canFill(ItemStack cost) {
+        int missing = cost.getCount();
+        for (int i = PLAYER_SLOTS_START; i < PLAYER_SLOTS_END && missing > 0; i++) {
+            Slot slot = getSlot(i);
+            ItemStack stack = slot.getItem();
+            if (!stack.isEmpty() && slot.mayPickup(market.customer) && GameVersion.sameStack(stack, cost)) {
+                missing -= stack.getCount();
+            }
+        }
+        return missing <= 0;
     }
 
     private void fillPayment(int index, ItemStack cost) {
@@ -123,16 +154,22 @@ abstract class MarketMenu extends MerchantMenu {
         LostItemsStorage storage = LostItemsStorageManager.get(player.level().getServer());
         LostItemEntry live = storage.getUnclaimedItem(id).orElse(null);
         if (live == null || !GameVersion.sameStack(live.stack(), result) || live.stack().getCount() < result.getCount()) {
-            invalidate(id);
+            invalidate(id, 0);
+            return ItemStack.EMPTY;
+        }
+        MarketHistory updated = trader().saltsLostItems$getMarketHistory().sell(id, result, player.level().registryAccess());
+        if (updated == null || !ItemEconomy.marketable(result)) {
+            invalidate(id, 0);
             return ItemStack.EMPTY;
         }
         if (!storage.removeUnclaimedAmount(id, result.getCount())) {
             return ItemStack.EMPTY;
         }
 
-        market.remove(id);
+        market.completeSale(id, updated);
         inputs.setItem(RESULT_SLOT, ItemStack.EMPTY);
-        setSelectionHint(0);
+        // MerchantScreen retains its selected row after a sale unless that row disappeared.
+        if (selectedIndex >= market.getOffers().size()) setSelectionHint(0);
         inputs.setItem(0, first);
         inputs.setItem(1, second);
         if (quickMove) {
@@ -147,18 +184,20 @@ abstract class MarketMenu extends MerchantMenu {
         player.awardStat(Stats.TRADED_WITH_VILLAGER);
         sendOffers();
         broadcastChanges();
+        // Other traders' lots can stay live while there is enough of this shared stack.
+        int remaining = live.stack().getCount() - result.getCount();
         for (ServerPlayer other : player.level().getServer().getPlayerList().getPlayers()) {
             if (other.containerMenu instanceof MarketMenu menu && menu != this) {
-                menu.invalidate(id);
+                menu.invalidate(id, remaining);
             }
         }
         return result;
     }
 
     /** Keep the other shopper's selection stable. A pending click must never buy the next offer. */
-    private void invalidate(UUID id) {
+    private void invalidate(UUID id, int remaining) {
         for (MerchantOffer offer : market.getOffers()) {
-            if (id.equals(market.entryId(offer)) && !offer.isOutOfStock()) {
+            if (id.equals(market.entryId(offer)) && !offer.isOutOfStock() && offer.getResult().getCount() > remaining) {
                 offer.setToOutOfStock();
                 if (inputs.getActiveOffer() == offer) {
                     inputs.setItem(RESULT_SLOT, ItemStack.EMPTY);

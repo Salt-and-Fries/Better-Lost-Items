@@ -26,7 +26,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private static final int LIST_WIDTH = 430;
     private static final int LIST_TOP = 42;
     private static final int BOTTOM_BAR_HEIGHT = 54;
-    private static final int ROW_HEIGHT = 24;
+    static final int ROW_HEIGHT = 24;
     private static final int SECTION_HEIGHT = 18;
     private static final int FIELD_WIDTH = 190;
     private static final int FIELD_HEIGHT = 18;
@@ -45,7 +45,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private final List<WidgetRow> widgetRows = new ArrayList<>();
 
     private EditBox paymentItemField;
-    private EditBox paymentAmountField;
+    private final RecoveryCostFields recoveryCosts;
     private EditBox journeyFoodAmountField;
     private EditBox journeyCustomItemField;
     private EditBox journeyCustomPotionField;
@@ -83,6 +83,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
         super(Component.literal("Salt's Lost Items Config"));
         this.parent = parent;
         this.draft = LostItemsConfig.copy();
+        this.recoveryCosts = new RecoveryCostFields(this, this.draft);
     }
 
     /**
@@ -104,8 +105,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
         rowY += ROW_HEIGHT;
         this.paymentItemField = this.addTextField(rowY, "Payment item", this.draft.deathLootPaymentItem, () -> this.draft.recoveryEnabled, "Item ID used to buy all lost death loot.");
         rowY += ROW_HEIGHT;
-        this.paymentAmountField = this.addTextField(rowY, "Payment amount", Integer.toString(this.draft.deathLootPaymentAmount), () -> this.draft.recoveryEnabled, "How many payment items are needed to move all lost loot into retrieved loot.");
-        rowY += ROW_HEIGHT + 8;
+        rowY = this.recoveryCosts.addRows(rowY) + 8;
 
         rowY = this.addSectionLabel("Wandering Trader Market", rowY);
         this.idleDroppedLootTableButton = this.addToggle(rowY, "Public market", this.draft.idleDroppedItemsLootTableEnabled, () -> true, "Turn off both Public market and Recovery for vanilla trades.", button -> {
@@ -297,7 +297,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     /**
      * Adds a labeled text field and validates whenever it changes.
      */
-    private EditBox addTextField(int rowY, String label, String value, BooleanSupplier activeSupplier, String tooltip) {
+    EditBox addTextField(int rowY, String label, String value, BooleanSupplier activeSupplier, String tooltip) {
         int fieldX = this.listLeft + LABEL_TO_FIELD_GAP;
         this.labels.add(new Label(label, rowY + 5, false, activeSupplier, tooltip));
         EditBox field = this.addRenderableWidget(new EditBox(this.font, fieldX, this.scrolledY(rowY), FIELD_WIDTH, FIELD_HEIGHT, Component.literal(label)));
@@ -310,7 +310,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     /**
      * Adds a labeled boolean toggle button.
      */
-    private Button addToggle(int rowY, String label, boolean value, BooleanSupplier activeSupplier, String tooltip, Button.OnPress onPress) {
+    Button addToggle(int rowY, String label, boolean value, BooleanSupplier activeSupplier, String tooltip, Button.OnPress onPress) {
         return this.addButtonRow(rowY, label, this.enabledText(value), activeSupplier, tooltip, onPress);
     }
 
@@ -334,7 +334,8 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     /**
      * Applies active/inactive states after toggles or scrolling change.
      */
-    private void updateWidgetStates() {
+    void updateWidgetStates() {
+        this.recoveryCosts.updateButtons();
         this.recoveryEnabledButton.setMessage(this.enabledText(this.draft.recoveryEnabled));
         this.idleDroppedLootTableButton.setMessage(this.enabledText(this.draft.idleDroppedItemsLootTableEnabled));
         this.fetchEnabledButton.setMessage(this.enabledText(this.draft.fetchEnabled));
@@ -361,8 +362,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
      * Restores every draft value and text field to the built-in defaults.
      */
     private void resetToDefaults() {
-        LostItemsConfig.ConfigData defaults = new LostItemsConfig.ConfigData();
-        this.copyConfigValues(defaults, this.draft);
+        new LostItemsConfig.ConfigData().copyTo(this.draft);
         this.writeDraftToFields();
         this.updateWidgetStates();
         this.refreshValidation();
@@ -370,35 +370,11 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     }
 
     /**
-     * Copies all raw config values from one data object into another.
-     */
-    private void copyConfigValues(LostItemsConfig.ConfigData source, LostItemsConfig.ConfigData target) {
-        target.deathLootPaymentItem = source.deathLootPaymentItem;
-        target.deathLootPaymentAmount = source.deathLootPaymentAmount;
-        target.recoveryEnabled = source.recoveryEnabled;
-        target.idleDroppedItemsLootTableEnabled = source.idleDroppedItemsLootTableEnabled;
-        target.fetchEnabled = source.fetchEnabled;
-        target.useFoodForJourney = source.useFoodForJourney;
-        target.journeyFoodAmount = source.journeyFoodAmount;
-        target.journeyCustomItem = source.journeyCustomItem;
-        target.journeyCustomPotion = source.journeyCustomPotion;
-        target.journeyCustomAmount = source.journeyCustomAmount;
-        target.burnedItemsRetrievable = source.burnedItemsRetrievable;
-        target.burnedFetchItem = source.burnedFetchItem;
-        target.burnedFetchPotion = source.burnedFetchPotion;
-        target.burnedFetchAmount = source.burnedFetchAmount;
-        target.voidLostItemsRetrievable = source.voidLostItemsRetrievable;
-        target.voidFetchItem = source.voidFetchItem;
-        target.voidFetchPotion = source.voidFetchPotion;
-        target.voidFetchAmount = source.voidFetchAmount;
-    }
-
-    /**
      * Writes draft values into the visible text fields after a reset.
      */
     private void writeDraftToFields() {
         this.paymentItemField.setValue(this.draft.deathLootPaymentItem);
-        this.paymentAmountField.setValue(Integer.toString(this.draft.deathLootPaymentAmount));
+        this.recoveryCosts.resetFields();
         this.journeyFoodAmountField.setValue(Integer.toString(this.draft.journeyFoodAmount));
         this.journeyCustomItemField.setValue(this.draft.journeyCustomItem);
         this.journeyCustomPotionField.setValue(this.draft.journeyCustomPotion);
@@ -414,7 +390,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     /**
      * Updates Save/Apply availability and shows the first validation error.
      */
-    private void refreshValidation() {
+    void refreshValidation() {
         List<String> errors = this.validateFields();
         this.hasValidationError = !errors.isEmpty();
         this.statusMessage = errors.isEmpty() ? "Local settings. Servers use their own rules." : errors.get(0);
@@ -432,7 +408,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private List<String> validateFields() {
         List<String> errors = new ArrayList<>();
         this.requireItem(errors, "Payment item", this.paymentItemField);
-        this.requireAmount(errors, "Payment amount", this.paymentAmountField);
+        this.recoveryCosts.validate(errors);
         this.requireAmount(errors, "Food amount", this.journeyFoodAmountField);
         this.requireItem(errors, "Journey custom item", this.journeyCustomItemField);
         this.requirePotion(errors, "Journey custom potion", this.journeyCustomPotionField);
@@ -477,7 +453,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     private LostItemsConfig.ConfigData readConfigFromFields() {
         LostItemsConfig.ConfigData config = this.draft.copy();
         config.deathLootPaymentItem = this.normalizedText(this.paymentItemField);
-        config.deathLootPaymentAmount = this.parseAmount(this.paymentAmountField);
+        this.recoveryCosts.readInto(config);
         config.journeyFoodAmount = this.parseAmount(this.journeyFoodAmountField);
         config.journeyCustomItem = this.normalizedText(this.journeyCustomItemField);
         config.journeyCustomPotion = this.normalizedText(this.journeyCustomPotionField);
@@ -514,7 +490,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     /**
      * Adds an error if a numeric field is outside the supported stack-count range.
      */
-    private void requireAmount(List<String> errors, String label, EditBox field) {
+    void requireAmount(List<String> errors, String label, EditBox field) {
         try {
             int amount = Integer.parseInt(this.normalizedText(field));
             if (amount < 1 || amount > 99) {
@@ -689,7 +665,7 @@ public final class SaltsLostItemsConfigScreen extends AdminConfigScreen {
     /**
      * @return text for enabled/disabled toggle buttons
      */
-    private Component enabledText(boolean enabled) {
+    Component enabledText(boolean enabled) {
         return Component.literal(enabled ? "Enabled" : "Disabled");
     }
 

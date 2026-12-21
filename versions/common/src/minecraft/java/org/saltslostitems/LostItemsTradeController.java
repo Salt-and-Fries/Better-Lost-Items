@@ -148,7 +148,7 @@ public final class LostItemsTradeController {
         for (MerchantOffer offer : offers) {
             if (offer.getMaxUses() != 1 || offer.getXp() != 0 || offer.getPriceMultiplier() != 0.0F
                     || !offer.getCostB().isEmpty() || !offer.getBaseCostA().is(Items.EMERALD)
-                    || offer.getBaseCostA().getCount() != LostItemPrice.fromStack(offer.getResult()).emeraldValue()) {
+                    || offer.getBaseCostA().getCount() != LostItemPrice.legacy(offer.getResult()).emeraldValue()) {
                 return;
             }
         }
@@ -167,11 +167,16 @@ public final class LostItemsTradeController {
             return lockMarketSelection(trader, storage);
         }
         List<UUID> locked = trader.saltsLostItems$getMarketSelectionIds();
-        List<LostItemEntry> selected = storage.refreshMarketItems(locked, marketSeed(trader), MARKET_LIMIT);
+        MarketHistory history = trader.saltsLostItems$getMarketHistory();
+        long seed = marketSeed(trader);
+        var registries = trader.saltsLostItems$entity().level().registryAccess();
+        List<LostItemEntry> selected = storage.refreshMarketItems(locked, seed, MARKET_LIMIT - history.sales().size(),
+                stack -> ItemEconomy.marketable(stack) && history.unsold(stack, registries));
         // Retain stale IDs while stock is empty so we can retry the selection after a restock.
         if (!selected.isEmpty()) {
             List<UUID> ids = selected.stream().map(LostItemEntry::id).toList();
             if (!locked.equals(ids)) trader.saltsLostItems$setMarketSelectionIds(ids);
+            trader.saltsLostItems$setMarketHistory(history.lock(selected, seed));
         }
         return selected;
     }
@@ -213,7 +218,9 @@ public final class LostItemsTradeController {
     }
 
     private static List<LostItemEntry> lockMarketSelection(LostTraderSession trader, LostItemsStorage storage) {
-        var selected = storage.selectMarketItems(marketSeed(trader), MARKET_LIMIT);
+        long seed = marketSeed(trader);
+        var selected = storage.selectMarketItems(seed, MARKET_LIMIT);
+        trader.saltsLostItems$setMarketHistory(MarketHistory.EMPTY.lock(selected, seed));
         trader.saltsLostItems$setMarketSelectionIds(selected.stream().map(LostItemEntry::id).toList());
         trader.saltsLostItems$setLockedMarketSelection(true);
         return selected;

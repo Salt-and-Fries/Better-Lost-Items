@@ -1,5 +1,6 @@
 package org.saltslostitems;
 
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -40,6 +41,8 @@ public final class RecoveryRules {
         });
     }
 
+    // The recovery input container caps even larger modded stacks at 64 on 1.20.1 and 99 later.
+    private static final int INPUT_LIMIT = Math.min(99, new SimpleContainer(1).getMaxStackSize());
     private static final int HIDDEN_SLOT_X = -1000;
 
     private static final Set<Item> DISALLOWED_JOURNEY_FOODS = Set.of(
@@ -58,7 +61,11 @@ public final class RecoveryRules {
      * @return configured flat cost for moving all lost death loot into retrieved loot
      */
     public int deathLootPaymentAmount() {
-        return amount(config.deathLootPaymentAmount, deathLootPaymentStack());
+        return Math.max(1, Math.min(config.deathLootPaymentAmount, paymentLimit()));
+    }
+
+    int paymentLimit() {
+        return Math.min(INPUT_LIMIT, deathLootPaymentStack().getMaxStackSize());
     }
 
     /**
@@ -73,6 +80,36 @@ public final class RecoveryRules {
      */
     public ItemStack deathLootPaymentStack() {
         return new ItemStack(deathLootPaymentItem());
+    }
+
+    public boolean dynamicRecoveryCost() {
+        return config.dynamicRecoveryCost;
+    }
+
+    public int minimumRecoveryCost() {
+        return Math.max(1, Math.min(config.minimumRecoveryCost, maximumRecoveryCost()));
+    }
+
+    public int maximumRecoveryCost() {
+        // The payment has to fit in one input slot, including after a manual JSON edit.
+        return Math.max(1, Math.min(config.maximumRecoveryCost, paymentLimit()));
+    }
+
+    public double recoveryCostMultiplier() {
+        double multiplier = config.recoveryCostMultiplier;
+        return Double.isFinite(multiplier) && multiplier > 0 ? multiplier : 1.0;
+    }
+
+    public boolean includeContainerContents() {
+        return config.includeContainerContents;
+    }
+
+    public boolean accountForDurability() {
+        return config.accountForDurability;
+    }
+
+    public boolean accountForEnchantments() {
+        return config.accountForEnchantments;
     }
 
     public boolean isRecoveryEnabled() {

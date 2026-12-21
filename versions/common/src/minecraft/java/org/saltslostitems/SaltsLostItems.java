@@ -21,6 +21,7 @@ public final class SaltsLostItems {
         configDirectory = configPath;
         recoveryMenu = menu;
         LostItemsConfig.load();
+        PriceBook.load(configPath.resolve(MOD_ID).resolve("item_prices.json"));
     }
 
     static Path configDirectory() {

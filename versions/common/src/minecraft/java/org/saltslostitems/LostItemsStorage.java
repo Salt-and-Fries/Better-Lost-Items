@@ -395,11 +395,12 @@ public final class LostItemsStorage {
     }
 
     public synchronized List<LostItemEntry> selectMarketItems(long seed, int limit) {
-        return marketUnavailable ? List.of() : market.select(seed, limit);
+        return marketUnavailable ? List.of() : market.select(seed, limit, ItemEconomy::marketable);
     }
 
-    synchronized List<LostItemEntry> refreshMarketItems(List<UUID> locked, long seed, int limit) {
-        return marketUnavailable ? List.of() : market.refresh(locked, seed, limit);
+    synchronized List<LostItemEntry> refreshMarketItems(List<UUID> locked, long seed, int limit,
+                                                        Predicate<ItemStack> eligible) {
+        return marketUnavailable ? List.of() : market.refresh(locked, seed, limit, eligible);
     }
 
     public synchronized List<LostItemEntry> getUnclaimedItems() {
@@ -456,6 +457,10 @@ public final class LostItemsStorage {
             return List.of();
         }
         return copy(entries.subList(start, start + Math.min(size, entries.size() - start)));
+    }
+
+    synchronized int recoveryCost(UUID id, RecoveryRules rules) {
+        return ItemEconomy.recoveryCost(data(id).lost, rules);
     }
 
     public synchronized List<LostItemEntry> getPlayerLostItems(UUID id) {

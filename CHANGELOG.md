@@ -2,6 +2,10 @@
 
 ## 1.4 recovery, market and version support
 
+- Dynamic Recovery pricing now defaults to 5–64 emeralds for all current Lost Loot. The screen displays one server-calculated cost. Fixed pricing remains available.
+- Public trade quantities now depend on the item and stay locked to the trader. After a sale the remaining stock is available to other traders.
+- Public prices account for equipment, useful enchantments, wear and contents. Premium trades can require a second payment. Added registry ID and tag overrides, modded item support and a public blacklist.
+- Adjusted pack metadata so both resource and data packs load cleanly on 1.21.11.
 - Added a Recovery tab switch, enabled by default. Turning off both Recovery and Public market restores vanilla wandering trader interactions.
 - With only Public market enabled, death drops that time out become public offers and appear before ordinary stock. Existing private loot stays private and public prices are unchanged.
 - Added Fabric and NeoForge for Minecraft 26.2, 26.3, 26.4 and 26.4.1. The two 26.4 releases share one 26.4.x JAR per loader.

@@ -27,8 +27,10 @@ final class MarketMerchant implements Merchant {
     MarketMerchant(ServerPlayer customer, LostTraderSession trader, List<LostItemEntry> stock) {
         this.customer = customer;
         this.trader = trader;
+        MarketHistory history = trader.saltsLostItems$getMarketHistory();
         for (LostItemEntry entry : stock) {
-            ItemStack result = entry.stack().copy();
+            int quantity = history.quantities().get(entry.id());
+            ItemStack result = entry.stack().copyWithCount(quantity);
             MerchantOffer offer = GameVersion.marketOffer(LostItemPrice.fromStack(result), result);
             offers.add(offer);
             entries.put(offer, entry.id());
@@ -39,7 +41,8 @@ final class MarketMerchant implements Merchant {
         return entries.get(offer);
     }
 
-    void remove(UUID id) {
+    void completeSale(UUID id, MarketHistory updated) {
+        trader.saltsLostItems$setMarketHistory(updated);
         offers.removeIf(offer -> id.equals(entries.get(offer)));
         entries.values().removeIf(id::equals);
         List<UUID> ids = trader.saltsLostItems$getMarketSelectionIds();

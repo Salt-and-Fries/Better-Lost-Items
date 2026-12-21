@@ -45,6 +45,7 @@ final class ModeChecks {
                     && packets.isEmpty(), "empty market needs ordinary trades without tabs");
             player.closeContainer();
 
+            expire(server, null, new ItemStack(Items.EMERALD), false);
             expire(server, null, new ItemStack(Items.COAL), true);
             var idle = List.of(Items.BREAD, Items.APPLE, Items.GOLD_INGOT, Items.CARROT, Items.DIRT,
                     Items.COBBLESTONE, Items.IRON_INGOT, Items.PAPER, Items.STRING);

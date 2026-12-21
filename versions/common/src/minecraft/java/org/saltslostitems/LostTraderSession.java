@@ -18,6 +18,10 @@ public interface LostTraderSession extends Merchant {
         return (Entity) this;
     }
 
+    MarketHistory saltsLostItems$getMarketHistory();
+
+    void saltsLostItems$setMarketHistory(MarketHistory history);
+
     /**
      * @return {@code true} once the trader has chosen its random market entries
      */

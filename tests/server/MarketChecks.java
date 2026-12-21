@@ -1,6 +1,7 @@
 package org.saltslostitems;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -25,6 +26,8 @@ public final class MarketChecks {
         sharedStock(storage, player, second, false);
         sharedStock(storage, player, second, true);
         partialCapacity(storage, player);
+        limitedLots(storage, player, second);
+        premiumPayment(storage, player);
         tabsAndVanillaOffers(storage, player, second);
         changeWithFullInventory(storage, player);
         check(storage.getUnclaimedItems().isEmpty(), "all and only purchased stock should be gone");
@@ -74,18 +77,127 @@ public final class MarketChecks {
         fillInventory(player);
         ItemStack cost = menu.getOffers().get(0).getCostA().copy();
         menu.getSlot(0).set(cost.copy());
-        for (int capacity : new int[]{0, 1, 15}) {
+        int amount = menu.getOffers().get(0).getResult().getCount();
+        check(amount >= 3 && amount <= 6, "iron ingot lot out of bounds");
+        for (int capacity : new int[]{0, 1, amount - 1}) {
             player.getInventory().setItem(0, new ItemStack(Items.IRON_INGOT, 64 - capacity));
             TestInput.click(menu, 2, 0, "QUICK_MOVE", player);
             check(player.getInventory().countItem(Items.IRON_INGOT) == 64 - capacity, "partial sale moved goods");
             check(menu.getSlot(0).getItem().getCount() == cost.getCount(), "partial sale charged currency");
             check(storage.getUnclaimedItems().get(0).stack().getCount() == 16, "partial sale debited stock");
         }
-        player.getInventory().setItem(0, new ItemStack(Items.IRON_INGOT, 56));
-        player.getInventory().setItem(1, new ItemStack(Items.IRON_INGOT, 56));
+        player.getInventory().setItem(0, new ItemStack(Items.IRON_INGOT, 63));
+        player.getInventory().setItem(1, new ItemStack(Items.IRON_INGOT, 65 - amount));
         TestInput.click(menu, 2, 0, "QUICK_MOVE", player);
         check(player.getInventory().countItem(Items.IRON_INGOT) == 128, "exact capacity across two stacks should succeed");
-        check(menu.getSlot(0).getItem().isEmpty() && storage.getUnclaimedItems().isEmpty(), "missing full-stack sale");
+        var remaining = storage.getUnclaimedItems().get(0);
+        check(menu.getSlot(0).getItem().isEmpty() && remaining.stack().getCount() == 16 - amount,
+                "lot sale charged for or consumed the wrong quantity");
+        check(storage.removeUnclaimed(remaining.id()), "cleanup iron stock");
+        reset(player);
+        trader.saltsLostItems$entity().discard();
+    }
+
+    private static void limitedLots(LostItemsStorage storage, ServerPlayer player, ServerPlayer other) {
+        check(storage.addUnclaimed(new ItemStack(Items.BONE)), "seed small lot");
+        LostTraderSession trader = spawn(player);
+        MerchantMenu initial = open(player, trader);
+        var offer = initial.getOffers().get(0);
+        int price = offer.getCostA().getCount();
+        check(offer.getResult().getCount() == 1, "offered more than stock");
+        reset(player);
+
+        // A stock merge cannot inflate the quantity or reroll the price for this trader.
+        check(storage.addUnclaimed(new ItemStack(Items.BONE, 63)), "merge ordinary stock");
+        reloadHistory(trader);
+        MerchantMenu reopened = open(player, trader);
+        var current = reopened.getOffers().get(0);
+        check(current.getCostA().getCount() == price && current.getResult().getCount() == 1,
+                "lot changed after reload and stock merge");
+        reopened.getSlot(0).set(current.getCostA().copy());
+        TestInput.click(reopened, 2, 0, "PICKUP", player);
+        check(reopened.getCarried().getCount() == 1 && storage.getUnclaimedItems().get(0).stack().getCount() == 63,
+                "single purchase should leave 63 bones in public stock");
+        reset(player);
+
+        // The same variant can acquire a new ID, including in priority stock.
+        check(storage.addUnclaimed(new ItemStack(Items.BONE, 32), UUID.randomUUID(), true), "seed priority bones");
+        reloadHistory(trader);
+        check(LostItemsTradeController.getMarketCount(trader, player.level().getServer()) == 0,
+                "sold variant reappeared under another ID");
+        check(LostItemsTradeController.openPreferredScreen(trader, other)
+                && other.containerMenu instanceof LostItemsRecoveryMenu, "another buyer could repeat a sold lot");
+        reset(other);
+        trader.saltsLostItems$entity().discard();
+
+        LostTraderSession a = spawn(player);
+        LostTraderSession b = spawn(other);
+        int remaining = 32;
+        for (ServerPlayer buyer : List.of(player, other)) {
+            MerchantMenu menu = open(buyer, buyer == player ? a : b);
+            var lot = menu.getOffers().get(0);
+            int quantity = lot.getResult().getCount();
+            check(menu.getOffers().size() == 1 && quantity >= 2 && quantity <= 4, "duplicated or oversized bone lot");
+            check(lot.getCostA().getCount() == ItemEconomy.quote(lot.getResult()).emeralds(),
+                    "price did not match displayed quantity");
+            menu.getSlot(0).set(lot.getCostA().copy());
+            remaining -= quantity;
+        }
+        for (ServerPlayer buyer : List.of(player, other)) {
+            var menu = (MerchantMenu) buyer.containerMenu;
+            TestInput.click(menu, 2, 0, "PICKUP", buyer);
+            check(menu.getCarried().is(Items.BONE) && menu.getOffers().isEmpty(), "sale with shared stock remaining");
+            reset(buyer);
+        }
+        for (LostItemEntry entry : storage.getUnclaimedItems()) {
+            check(entry.stack().getCount() == (entry.deathDrop() ? remaining : 63), "wrong tier or lot debit");
+            check(storage.removeUnclaimed(entry.id()), "cleanup bones");
+        }
+        a.saltsLostItems$entity().discard();
+        b.saltsLostItems$entity().discard();
+    }
+
+    private static void reloadHistory(LostTraderSession trader) {
+        var encoded = MarketHistory.CODEC.encodeStart(NbtOps.INSTANCE, trader.saltsLostItems$getMarketHistory())
+                .result().orElseThrow();
+        trader.saltsLostItems$setMarketHistory(MarketHistory.CODEC.parse(NbtOps.INSTANCE, encoded).result().orElseThrow());
+    }
+
+    private static void premiumPayment(LostItemsStorage storage, ServerPlayer player) {
+        check(storage.addUnclaimed(new ItemStack(Items.NETHERITE_CHESTPLATE), UUID.randomUUID(), true),
+                "add premium item");
+        check(storage.addUnclaimed(new ItemStack(Items.APPLE)), "add cheaper alternative");
+        LostTraderSession trader = spawn(player);
+        MerchantMenu menu = open(player, trader);
+        var offer = menu.getOffers().get(0);
+        check(offer.getCostA().is(Items.EMERALD) && offer.getCostA().getCount() == 16
+                && offer.getCostB().is(Items.DIAMOND) && offer.getCostB().getCount() == 1, "premium price");
+        var inventory = player.getInventory();
+        inventory.setItem(0, new ItemStack(Items.EMERALD, 18));
+        menu.tryMoveItems(0);
+        TestInput.click(menu, 2, 0, "PICKUP", player);
+        check(menu.getCarried().isEmpty() && !menu.getSlot(2).hasItem() && !menu.getSlot(0).hasItem()
+                && inventory.countItem(Items.EMERALD) == 18 && storage.getUnclaimedItems().size() == 2,
+                "missing secondary payment charged or selected a different offer");
+        inventory.setItem(1, new ItemStack(Items.DIAMOND, 3));
+        menu.tryMoveItems(0);
+        check(menu.getSlot(2).hasItem() && inventory.countItem(Items.EMERALD) == 2
+                && inventory.countItem(Items.DIAMOND) == 2 && menu.getSlot(1).getItem().getCount() == 1,
+                "premium autofill should reserve both exact costs");
+        player.closeContainer();
+        check(inventory.countItem(Items.EMERALD) == 18 && inventory.countItem(Items.DIAMOND) == 3,
+                "closing should return both payments");
+
+        inventory.clearContent();
+        menu = open(player, trader);
+        menu.getSlot(0).set(new ItemStack(Items.DIAMOND, 3));
+        menu.getSlot(1).set(new ItemStack(Items.EMERALD, 18));
+        TestInput.click(menu, 2, 0, "QUICK_MOVE", player);
+        check(inventory.countItem(Items.NETHERITE_CHESTPLATE) == 1 && storage.getUnclaimedItems().size() == 1
+                && menu.getSlot(0).getItem().getCount() == 2 && menu.getSlot(1).getItem().getCount() == 2,
+                "reversed premium payment or change");
+        var apple = storage.getUnclaimedItems().get(0);
+        check(apple.stack().is(Items.APPLE) && storage.removeUnclaimed(apple.id()), "cleanup cheaper alternative");
         reset(player);
         trader.saltsLostItems$entity().discard();
     }
@@ -128,7 +240,7 @@ public final class MarketChecks {
         trader.saltsLostItems$setMarketSelectionIds(List.of(UUID.randomUUID()));
         vanilla.clear();
         ItemStack legacy = new ItemStack(Items.DIAMOND);
-        vanilla.add(GameVersion.marketOffer(LostItemPrice.fromStack(legacy), legacy));
+        vanilla.add(GameVersion.marketOffer(LostItemPrice.legacy(legacy), legacy));
         LostItemsTradeController.repairLegacyOffers(trader);
         check(trader.getOffers() != vanilla && !trader.getOffers().isEmpty(), "legacy stock survived as vanilla trades");
         trader.saltsLostItems$entity().discard();

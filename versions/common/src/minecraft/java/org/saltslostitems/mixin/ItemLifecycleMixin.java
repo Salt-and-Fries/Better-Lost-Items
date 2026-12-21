@@ -3,6 +3,7 @@ package org.saltslostitems.mixin;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
+import org.saltslostitems.ItemEconomy;
 import org.saltslostitems.ItemTracking;
 import org.saltslostitems.LostItemsConfig;
 import org.saltslostitems.LostItemsStorage;
@@ -76,7 +77,8 @@ public abstract class ItemLifecycleMixin implements TrackedItemEntity {
         if (item.isRemoved() || saltsLostItems$cosmetic || item.getItem().isEmpty()
                 || !(item.level() instanceof ServerLevel level)) return;
         boolean recover = saltsLostItems$owner != null && LostItemsConfig.isRecoveryEnabled();
-        if (!recover && !LostItemsConfig.isIdleDroppedItemsLootTableEnabled()) return;
+        if (!recover && (!LostItemsConfig.isIdleDroppedItemsLootTableEnabled()
+                || !ItemEconomy.marketable(item.getItem()))) return;
 
         LostItemsStorage data = LostItemsStorageManager.get(level.getServer());
         boolean saved = recover

@@ -2,6 +2,7 @@ package org.saltslostitems.mixin;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
@@ -16,6 +17,7 @@ import org.saltslostitems.LostItemsConfig;
 import org.saltslostitems.LostItemsTradeController;
 import org.saltslostitems.LostItemsTraderJourneyManager;
 import org.saltslostitems.LostTraderSession;
+import org.saltslostitems.MarketHistory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -39,6 +41,19 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
     private boolean saltsLostItems$marketSelectionLocked;
     @Unique
     private final List<UUID> saltsLostItems$marketSelectionIds = new ArrayList<>();
+
+    @Unique
+    private MarketHistory saltsLostItems$marketHistory = MarketHistory.EMPTY;
+
+    @Override
+    public MarketHistory saltsLostItems$getMarketHistory() {
+        return this.saltsLostItems$marketHistory;
+    }
+
+    @Override
+    public void saltsLostItems$setMarketHistory(MarketHistory history) {
+        this.saltsLostItems$marketHistory = history;
+    }
 
     /**
      * @return whether this trader has chosen and locked its market entries
@@ -126,6 +141,8 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
             ids.add(StringTag.valueOf(id.toString()));
         }
         tag.put("SaltsLostItemsMarketSelectionIds", ids);
+        MarketHistory.CODEC.encodeStart(NbtOps.INSTANCE, this.saltsLostItems$marketHistory).result()
+                .ifPresent(value -> tag.put("SaltsLostItemsMarketHistory", value));
     }
 
     /**
@@ -133,6 +150,9 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
      */
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void saltsLostItems$loadMarketSelection(CompoundTag tag, CallbackInfo ci) {
+        this.saltsLostItems$marketHistory = tag.contains("SaltsLostItemsMarketHistory")
+                ? MarketHistory.CODEC.parse(NbtOps.INSTANCE, tag.get("SaltsLostItemsMarketHistory")).result().orElse(MarketHistory.EMPTY)
+                : MarketHistory.EMPTY;
         this.saltsLostItems$marketSelectionLocked = tag.getBoolean(tag.contains("SaltsLostItemsMarketSelectionLocked")
                 ? "SaltsLostItemsMarketSelectionLocked" : LegacyData.MARKET_LOCKED);
         this.saltsLostItems$marketSelectionIds.clear();

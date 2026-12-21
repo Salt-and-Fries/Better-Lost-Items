@@ -53,7 +53,8 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
     private static final int DATA_BURNED_COUNT = 7;
     private static final int DATA_FALLEN_COUNT = 8;
     private static final int DATA_PENDING_FETCH_COUNT = 9;
-    private static final int DATA_COUNT = 10;
+    private static final int DATA_RECOVERY_PRICE = 10;
+    private static final int DATA_COUNT = 11;
 
     private static final int LEFT_SLOT_START = 0;
     private static final int LEFT_SLOT_END = LEFT_SLOT_START + GRID_SLOT_COUNT;
@@ -72,7 +73,7 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
 
     private final int traderEntityId;
     private final RecoveryRules rules;
-    private long revision;
+    private long revision = -1;
 
     private final SimpleContainer lostPreviewContainer = new SimpleContainer(GRID_SLOT_COUNT);
     private final SimpleContainer purchasedContainer = new SimpleContainer(GRID_SLOT_COUNT);
@@ -115,6 +116,7 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
         this.traderEntityId = traderEntityId;
         this.rules = serverPlayer == null ? LostItemsNetworking.consumeRules() : LostItemsConfig.rules();
         this.menuData.set(DATA_MARKET_COUNT, marketCount);
+        if (!rules.dynamicRecoveryCost()) menuData.set(DATA_RECOVERY_PRICE, rules.deathLootPaymentAmount());
 
         this.addRecoverySlots();
         this.addPlayerInventorySlots(playerInventory, PLAYER_INV_X, PLAYER_INV_Y);
@@ -168,11 +170,18 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
         return this.getRecoveryCount() + this.getBurnedCount() + this.getFallenCount() + this.getTrackedChunkCount() + this.getPendingFetchCount();
     }
 
-    /**
-     * @return configured flat payment amount for redeeming all lost loot
-     */
+    /** Only the server has the entire lost-loot cache, including off-screen items. */
     public int getRecoveryPrice() {
-        return rules.deathLootPaymentAmount();
+        return menuData.get(DATA_RECOVERY_PRICE);
+    }
+
+    /**
+     * Bind a dynamic Redeem click to the price the customer actually saw. A fetch can
+     * finish and raise the server's quote while that click is in transit. IDs 3 through 101
+     * fit even on versions using a signed byte for vanilla button packets.
+     */
+    public int redeemButtonId() {
+        return rules.dynamicRecoveryCost() ? MARKET_BUTTON_ID + getRecoveryPrice() : REDEEM_BUTTON_ID;
     }
 
     /**
@@ -254,7 +263,8 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
      */
     public boolean canRedeem() {
         ItemStack payment = this.paymentContainer.getItem(0);
-        return this.getLostCount() > 0 && rules.isDeathLootPaymentItem(payment) && payment.getCount() >= this.getRecoveryPrice();
+        int price = getRecoveryPrice();
+        return price > 0 && this.getLostCount() > 0 && rules.isDeathLootPaymentItem(payment) && payment.getCount() >= price;
     }
 
     /**
@@ -317,7 +327,7 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
             refreshServerState();
             return false;
         }
-        if (buttonId == REDEEM_BUTTON_ID) {
+        if (buttonId == redeemButtonId()) {
             if (!this.canRedeem()) {
                 return false;
             }
@@ -600,7 +610,12 @@ public class LostItemsRecoveryMenu extends RecoveryMenuBase {
         LostItemsStorage storage = storage();
         var id = serverPlayer.getUUID();
         var counts = storage.counts(id);
-        revision = storage.revision(id);
+        // Scrolling only changes the visible page. Reprice the full cache once per revision.
+        long current = storage.revision(id);
+        if (current != revision && rules.dynamicRecoveryCost()) {
+            menuData.set(DATA_RECOVERY_PRICE, storage.recoveryCost(id, rules));
+        }
+        revision = current;
         int left = Math.max(0, Math.min(getLeftScrollRow(), maxScrollRow(counts.lost())));
         int right = Math.max(0, Math.min(getRightScrollRow(), maxScrollRow(counts.purchased())));
         menuData.set(DATA_LEFT_SCROLL, left);

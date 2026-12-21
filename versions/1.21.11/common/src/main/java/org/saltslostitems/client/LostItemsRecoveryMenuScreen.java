@@ -108,7 +108,7 @@ public final class LostItemsRecoveryMenuScreen extends AbstractContainerScreen<L
                 Component.literal("Redeem all lost items"),
                 button -> {
                     if (this.minecraft != null && this.minecraft.gameMode != null) {
-                        this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, LostItemsRecoveryMenu.REDEEM_BUTTON_ID);
+                        this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, this.menu.redeemButtonId());
                     }
                 }
         ));

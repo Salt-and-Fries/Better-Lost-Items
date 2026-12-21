@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Ordered public stock with direct lookups by entry ID and by compatible partial stack. */
 final class MarketStock {
@@ -53,22 +54,22 @@ final class MarketStock {
         return entries.get(id);
     }
 
-    List<LostItemEntry> select(long seed, int limit) {
+    List<LostItemEntry> select(long seed, int limit, Predicate<ItemStack> eligible) {
         Random random = new Random(seed);
-        List<UUID> ids = sample(priority, random, limit, Set.of());
-        ids.addAll(sample(ordinary, random, limit - ids.size(), priority.variants.keySet()));
+        List<UUID> ids = sample(priority, random, limit, Set.of(), eligible);
+        ids.addAll(sample(ordinary, random, limit - ids.size(), priority.variants.keySet(), eligible));
         return copyEntries(ids);
     }
 
     /** Keep a trader's surviving offers in order, making room only for new death drops. */
-    List<LostItemEntry> refresh(List<UUID> locked, long seed, int limit) {
+    List<LostItemEntry> refresh(List<UUID> locked, long seed, int limit, Predicate<ItemStack> eligible) {
         if (limit <= 0) return List.of();
         List<UUID> selected = new ArrayList<>();
         List<UUID> regular = new ArrayList<>();
         Set<StackKey> chosen = new HashSet<>();
         for (UUID id : locked) {
             LostItemEntry entry = entries.get(id);
-            if (entry == null) continue;
+            if (entry == null || !eligible.test(entry.stack())) continue;
             StackKey key = new StackKey(entry.stack());
             if (!entry.deathDrop() && priority.variants.containsKey(key)) continue;
             if (chosen.add(key)) {
@@ -81,10 +82,10 @@ final class MarketStock {
             }
         }
         if (!locked.isEmpty() && selected.isEmpty() && regular.isEmpty()) {
-            return select(seed, limit);
+            return select(seed, limit, eligible);
         }
         if (selected.size() < priority.variants.size()) {
-            selected.addAll(sample(priority, new Random(seed), limit - selected.size(), chosen));
+            selected.addAll(sample(priority, new Random(seed), limit - selected.size(), chosen, eligible));
         }
         for (UUID id : regular) {
             if (selected.size() >= limit) break;
@@ -98,12 +99,13 @@ final class MarketStock {
     }
 
     /** Uniform reservoir sampling over distinct variants within a tier. */
-    private static List<UUID> sample(Tier tier, Random random, int limit, Set<StackKey> excluded) {
+    private static List<UUID> sample(Tier tier, Random random, int limit, Set<StackKey> excluded,
+                                     Predicate<ItemStack> eligible) {
         List<UUID> sample = new ArrayList<>();
         if (limit <= 0) return sample;
         int seen = 0;
         for (var group : tier.variants.entrySet()) {
-            if (excluded.contains(group.getKey())) continue;
+            if (excluded.contains(group.getKey()) || !eligible.test(group.getKey().stack())) continue;
             int index = random.nextInt(++seen);
             if (index >= limit) continue;
             UUID id = group.getValue().iterator().next();

@@ -210,6 +210,11 @@ val verifyModJars = tasks.register("verifyModJars") {
                     "$base/LostItemsStorage.class",
                     "$base/CaptureJournal.class",
                     "$base/MarketMenu.class",
+                    "$base/MarketHistory.class",
+                    "$base/PriceBook.class",
+                    "$base/ItemEconomy.class",
+                    "$base/ItemTraitReader.class",
+                    "$base/client/RecoveryCostFields.class",
                     "$base/RecoveryRulesPayload.class",
                     "$base/mixin/ItemLifecycleMixin.class",
                     "$base/mixin/ItemRemovalMixin.class",
@@ -219,10 +224,15 @@ val verifyModJars = tasks.register("verifyModJars") {
                 for (entry in entries) {
                     check(jar.getEntry(entry) != null) { "$name is missing $entry" }
                 }
-                val fixtures = listOf("ServerChecks", "MarketChecks", "ModeChecks", "StorageChecks", "FetchChecks", "ContainerChecks", "TestInput")
+                val fixtures = listOf("ServerChecks", "EconomyChecks", "TraitChecks", "MarketChecks", "ModeChecks", "StorageChecks", "FetchChecks", "ContainerChecks", "TestInput")
                 for (fixture in fixtures) {
                     check(jar.getEntry("$base/$fixture.class") == null) { "$name contains test class $fixture" }
                 }
+                val platform = name.substringBeforeLast('-').substringAfterLast('-')
+                val entrypoint = jar.getEntry("$base/SaltsLostItems$platform.class")
+                check(entrypoint != null) { "$name has no entry point for $platform" }
+                val code = jar.getInputStream(entrypoint).use { it.readBytes().toString(Charsets.ISO_8859_1) }
+                check("probe_alloy" !in code) { "$name registers the test item" }
                 if ("-26.4.x-" in name) {
                     val manifest = jar.getInputStream(jar.getEntry(metadata)).bufferedReader().use { it.readText() }
                     val compact = manifest.filterNot { it.isWhitespace() }

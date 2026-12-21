@@ -16,6 +16,7 @@ import org.saltslostitems.LostItemsConfig;
 import org.saltslostitems.LostItemsTradeController;
 import org.saltslostitems.LostItemsTraderJourneyManager;
 import org.saltslostitems.LostTraderSession;
+import org.saltslostitems.MarketHistory;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -39,6 +40,19 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
     private boolean saltsLostItems$marketSelectionLocked;
     @Unique
     private final List<UUID> saltsLostItems$marketSelectionIds = new ArrayList<>();
+
+    @Unique
+    private MarketHistory saltsLostItems$marketHistory = MarketHistory.EMPTY;
+
+    @Override
+    public MarketHistory saltsLostItems$getMarketHistory() {
+        return this.saltsLostItems$marketHistory;
+    }
+
+    @Override
+    public void saltsLostItems$setMarketHistory(MarketHistory history) {
+        this.saltsLostItems$marketHistory = history;
+    }
 
     /**
      * @return whether this trader has chosen and locked its market entries
@@ -121,6 +135,7 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
     private void saltsLostItems$saveMarketSelection(ValueOutput tag, CallbackInfo ci) {
         tag.putBoolean("SaltsLostItemsSeparateOffers", true);
         tag.putBoolean("SaltsLostItemsMarketSelectionLocked", this.saltsLostItems$marketSelectionLocked);
+        tag.store("SaltsLostItemsMarketHistory", MarketHistory.CODEC, this.saltsLostItems$marketHistory);
         tag.store("SaltsLostItemsMarketSelectionIds", UUIDUtil.STRING_CODEC.listOf(), this.saltsLostItems$marketSelectionIds);
     }
 
@@ -129,6 +144,8 @@ public abstract class WanderingTraderMixin implements LostTraderSession {
      */
     @Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
     private void saltsLostItems$loadMarketSelection(ValueInput tag, CallbackInfo ci) {
+        this.saltsLostItems$marketHistory = tag.read("SaltsLostItemsMarketHistory", MarketHistory.CODEC)
+                .orElse(MarketHistory.EMPTY);
         this.saltsLostItems$marketSelectionLocked = tag.getBooleanOr("SaltsLostItemsMarketSelectionLocked",
                 tag.getBooleanOr(LegacyData.MARKET_LOCKED, false));
         this.saltsLostItems$marketSelectionIds.clear();

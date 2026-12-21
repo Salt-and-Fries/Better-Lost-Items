@@ -41,6 +41,8 @@ public final class LostItemsConfig {
     }
 
     private static void install(ConfigData draft) {
+        // Gson accepts quoted non-finite doubles on input but cannot send those values to a client.
+        if (!Double.isFinite(draft.recoveryCostMultiplier)) draft.recoveryCostMultiplier = 1.0;
         config = draft.copy();
         rules = new RecoveryRules(draft);
     }
@@ -86,7 +88,15 @@ public final class LostItemsConfig {
         if (!ConfigItems.validPotion(rules.journeyCustomItem(), data.journeyCustomPotion)) return "Choose a valid journey potion.";
         if (!ConfigItems.validPotion(rules.burnedFetchItem(), data.burnedFetchPotion)) return "Choose a valid burned loot potion.";
         if (!ConfigItems.validPotion(rules.voidFetchItem(), data.voidFetchPotion)) return "Choose a valid void loot potion.";
-        if (data.deathLootPaymentAmount != rules.deathLootPaymentAmount()) return "Payment must fit one stack.";
+        if (data.deathLootPaymentAmount < 1 || data.deathLootPaymentAmount > 99) return "Fixed cost must be 1 to 99.";
+        if (data.minimumRecoveryCost < 1 || data.maximumRecoveryCost > 99 || data.minimumRecoveryCost > data.maximumRecoveryCost)
+            return "Use a minimum and maximum cost between 1 and 99, in order.";
+        if (!Double.isFinite(data.recoveryCostMultiplier) || data.recoveryCostMultiplier <= 0)
+            return "Cost multiplier must be a positive number.";
+        int required = data.dynamicRecoveryCost ? data.maximumRecoveryCost : data.deathLootPaymentAmount;
+        int limit = rules.paymentLimit();
+        if (required > limit)
+            return (data.dynamicRecoveryCost ? "Maximum cost" : "Fixed cost") + " must fit one stack (" + limit + ").";
         if (data.journeyFoodAmount < 1 || data.journeyFoodAmount > 64) return "Food amount must be 1 to 64.";
         if (data.journeyCustomAmount < 1 || data.journeyCustomAmount > rules.journeyCustomItem().getDefaultInstance().getMaxStackSize())
             return "Journey supplies must fit one stack.";
@@ -111,6 +121,27 @@ public final class LostItemsConfig {
 
         @SerializedName("death_loot_payment_amount")
         public int deathLootPaymentAmount = 10;
+
+        @SerializedName("dynamic_recovery_cost")
+        public boolean dynamicRecoveryCost = true;
+
+        @SerializedName("minimum_recovery_cost")
+        public int minimumRecoveryCost = 5;
+
+        @SerializedName("maximum_recovery_cost")
+        public int maximumRecoveryCost = 64;
+
+        @SerializedName("recovery_cost_multiplier")
+        public double recoveryCostMultiplier = 1.0;
+
+        @SerializedName("include_container_contents")
+        public boolean includeContainerContents = true;
+
+        @SerializedName("account_for_durability")
+        public boolean accountForDurability = true;
+
+        @SerializedName("account_for_enchantments")
+        public boolean accountForEnchantments = true;
 
         @SerializedName("idle_dropped_items_loot_table_enabled")
         public boolean idleDroppedItemsLootTableEnabled = true;
@@ -164,9 +195,22 @@ public final class LostItemsConfig {
          */
         public ConfigData copy() {
             ConfigData copy = new ConfigData();
+            copyTo(copy);
+            return copy;
+        }
+
+        /** Reset the editor's existing draft without invalidating its widget bindings. */
+        public void copyTo(ConfigData copy) {
             copy.recoveryEnabled = this.recoveryEnabled;
             copy.deathLootPaymentItem = this.deathLootPaymentItem;
             copy.deathLootPaymentAmount = this.deathLootPaymentAmount;
+            copy.dynamicRecoveryCost = this.dynamicRecoveryCost;
+            copy.minimumRecoveryCost = this.minimumRecoveryCost;
+            copy.maximumRecoveryCost = this.maximumRecoveryCost;
+            copy.recoveryCostMultiplier = this.recoveryCostMultiplier;
+            copy.includeContainerContents = this.includeContainerContents;
+            copy.accountForDurability = this.accountForDurability;
+            copy.accountForEnchantments = this.accountForEnchantments;
             copy.idleDroppedItemsLootTableEnabled = this.idleDroppedItemsLootTableEnabled;
             copy.fetchEnabled = this.fetchEnabled;
             copy.useFoodForJourney = this.useFoodForJourney;
@@ -182,7 +226,6 @@ public final class LostItemsConfig {
             copy.voidFetchItem = this.voidFetchItem;
             copy.voidFetchPotion = this.voidFetchPotion;
             copy.voidFetchAmount = this.voidFetchAmount;
-            return copy;
         }
     }
 }

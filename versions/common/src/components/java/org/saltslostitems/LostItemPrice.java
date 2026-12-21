@@ -8,28 +8,20 @@ import net.minecraft.world.item.trading.ItemCost;
 
 import java.util.Optional;
 
-/**
- * Price estimate for one public wandering-trader lost-item offer.
- *
- * <p>The public market uses per-item pricing instead of the flat death-loot recovery cost. The
- * estimate is intentionally simple and deterministic: rarity, enchantments, custom names,
- * durability, and stack count nudge the emerald value while the final price is capped so no
- * generated trade becomes absurdly expensive.</p>
- *
- * @param primaryCost primary merchant cost slot
- * @param secondaryCost optional secondary cost slot
- * @param emeraldValue final price after applying the market cap
- */
+/** Version-specific merchant costs for the quantity shown in a public offer. */
 public record LostItemPrice(ItemCost primaryCost, Optional<ItemCost> secondaryCost, int emeraldValue) {
     private static final int MAX_EMERALD_VALUE = 32;
 
-    /**
-     * Builds a merchant price for a concrete result stack.
-     *
-     * @param stack item stack being sold by the wandering trader
-     * @return one emerald-based price definition
-     */
     public static LostItemPrice fromStack(ItemStack stack) {
+        ItemEconomy.Quote quote = ItemEconomy.quote(stack);
+        ItemStack secondary = quote.secondary();
+        return new LostItemPrice(new ItemCost(Items.EMERALD, quote.emeralds()),
+                secondary.isEmpty() ? Optional.empty() : Optional.of(new ItemCost(secondary.getItem(), secondary.getCount())),
+                quote.emeralds());
+    }
+
+    /** Only for detecting pre-1.4 markets accidentally saved as vanilla trades. */
+    static LostItemPrice legacy(ItemStack stack) {
         int emeraldValue = Math.clamp(estimateEmeraldValue(stack), 1, MAX_EMERALD_VALUE);
         return new LostItemPrice(new ItemCost(Items.EMERALD, emeraldValue), Optional.empty(), emeraldValue);
     }

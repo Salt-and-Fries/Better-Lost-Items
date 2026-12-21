@@ -8,9 +8,13 @@ allprojects { proj ->
     def fixtures = rootProject.file('tests/server')
     def generated = proj.file('build/testServerSources')
     def original = rootProject.file('versions/common/src/minecraft/java/org/saltslostitems/SaltsLostItems.java')
+    def loader = proj.name
+    def entry = loader == 'forge' ? rootProject.file('versions/1.20.1/forge/src/main/java/org/saltslostitems/SaltsLostItemsForge.java')
+            : rootProject.file("versions/common/src/$loader/java/org/saltslostitems/SaltsLostItems" +
+                    (loader == 'fabric' ? 'Fabric' : 'NeoForge') + '.java')
     def containers = rootProject.file('tests/' + (game == '1.20.1' ? 'legacy' : 'components') + '/ContainerChecks.java')
     def prepare = tasks.register('prepareServerChecks') {
-        inputs.files(original, containers, new File(fixtures, 'TestInput.java.template'))
+        inputs.files(original, entry, containers, new File(fixtures, 'TestInput.java.template'))
         inputs.property('game', game)
         outputs.dir(generated)
         doLast {
@@ -23,6 +27,20 @@ allprojects { proj ->
             new File(generated, 'SaltsLostItems.java').text = original.text
                     .replace(start, 'ServerChecks.verifyLaunch();\n        ' + start)
                     .replace(tick, tick + '\n        ServerChecks.tick(server);')
+            // Register a non-vanilla item with the actual loader. Only the test entry point includes it.
+            def props = 'new net.minecraft.world.item.Item.Properties().rarity(net.minecraft.world.item.Rarity.RARE)'
+            if (!(game in ['1.20.1', '1.21.1'])) {
+                props += '.setId(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.ITEM, GameVersion.id("probe_alloy")))'
+            }
+            def create = "new net.minecraft.world.item.Item($props)"
+            def eventBus = loader == 'forge' ? 'bus' : 'modBus'
+            def register = loader == 'fabric'
+                    ? "Registry.register(BuiltInRegistries.ITEM, GameVersion.id(\"probe_alloy\"), $create);"
+                    : """var testItems = DeferredRegister.create(Registries.ITEM, SaltsLostItems.MOD_ID);
+                         testItems.register("probe_alloy", () -> $create);
+                         testItems.register($eventBus);"""
+            new File(generated, entry.name).text = entry.text.replace('SaltsLostItems.initialize(',
+                    register + '\n        SaltsLostItems.initialize(')
             new File(generated, 'ContainerChecks.java').text = game in ['26.3', '26.4', '26.4.1']
                     ? containers.text.replace('new BundleContents.Mutable(BundleContents.EMPTY)', 'new BundleContents.Mutable()')
                     : containers.text
@@ -40,7 +58,7 @@ allprojects { proj ->
     gradle.projectsEvaluated {
         def compile = proj.tasks.getByName('compileJava')
         compile.dependsOn(prepare)
-        compile.exclude { entry -> entry.file == original }
+        compile.exclude { source -> source.file == original || source.file == entry }
         compile.source(proj.fileTree(generated).matching { include '*.java' })
         compile.source(proj.fileTree(fixtures).matching { include '*.java' })
     }

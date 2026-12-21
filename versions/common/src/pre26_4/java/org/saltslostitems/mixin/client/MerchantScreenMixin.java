@@ -79,6 +79,9 @@ public abstract class MerchantScreenMixin extends AbstractContainerScreen<Mercha
         // An update to another player's stock or to a recovery badge shouldn't
         // move the current customer's selection onto a different recipe.
         int size = this.getMenu().getOffers().size();
+        // The eighth offer is the only scrollable row. Clear its offset even when
+        // a purchase in the middle of the list leaves the selected index valid.
+        if (size <= 7) this.scrollOff = 0;
         if (this.shopItem >= size) {
             this.shopItem = 0;
             this.scrollOff = 0;
