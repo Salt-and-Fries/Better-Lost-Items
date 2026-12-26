@@ -1,5 +1,7 @@
 # Better Lost Items
 
+Learn how to recover lost gear from wandering traders in the [Salt's Lost Items Wiki](https://saltandfries.com/wiki/minecraft-mods/salts-lost-items/).
+
 Better Lost Items turns Minecraft's saddest little moment, watching your gear vanish forever, into a strange and delightful wandering-trader recovery system.
 
 Instead of every despawned item simply disappearing into the void of forgotten pixels, this mod tracks lost loot, saves it to the world, and lets wandering traders become mysterious item-recovery merchants.
